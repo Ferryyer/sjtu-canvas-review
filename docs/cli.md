@@ -17,7 +17,7 @@ uv run main --help
 
 `main` 和 `sjtu-canvas` 是同一入口，也可以运行 `uv run sjtu-canvas --help`。下文命令均在 skill 仓库目录中执行，`<course_id>` 等为需要替换的占位符。示例使用单行写法，便于在 Bash 和 PowerShell 中使用；有空格的路径需加引号。
 
-如果安装工具只下载了 `SKILL.md`，请补齐仓库的 `scripts/`、`skills/`、`references/`、`docs/`、`pyproject.toml`、`uv.lock` 和 `README.md`。Hermes 的安装排查见 [本地安装说明](../references/local-install-and-dns.md)。
+如果安装工具只下载了 `SKILL.md`，请补齐仓库的 `scripts/`、`skills/`、`docs/`、`pyproject.toml`、`uv.lock` 和 `README.md`。Hermes 的安装排查见 [本地安装说明](../skills/sjtu-canvas-review/references/local-install-and-dns.md)。
 
 ## 配置
 
@@ -115,6 +115,6 @@ uv run main --json submit <course_id> <assignment_id> "/path/to/answer.pdf" --co
 | 未找到课堂视频入口 | 检查课程是否开放视频；也可能是页面结构变化 |
 | `No platform subtitle found for this video` | 平台暂无字幕；改用可用课件并标注缺失 |
 | 材料未找到 / 抽取失败 | 核对文件名与工作目录；旧 `.ppt` 先转 `.pptx`，扫描件另行 OCR |
-| Windows DNS 超时 | 参考 [本地安装与 DNS 排查](../references/local-install-and-dns.md) |
+| Windows DNS 超时 | 参考 [本地安装与 DNS 排查](../skills/sjtu-canvas-review/references/local-install-and-dns.md) |
 
 开发环境与测试方法见 [贡献指南](../CONTRIBUTING.md)。

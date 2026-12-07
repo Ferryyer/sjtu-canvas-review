@@ -8,7 +8,7 @@ Fetch SJTU Canvas courseware and timestamped classroom video subtitles, then tur
 
 ## Capabilities
 
-- **Canvas and classroom video.** Browse courses, courseware, and assignments on `oc.sjtu.edu.cn`. The video client supports the 2026 `jy-lti-adapter` and `jy-application-resourcemanage` JWT flow for classroom video listings and timestamped subtitles, with fallback for legacy `jy-application-canvas-sjtu` launches.
+- **Canvas and classroom video.** The [`sjtu-canvas-review` skill](skills/sjtu-canvas-review/SKILL.md) browses courses, courseware, and assignments on `oc.sjtu.edu.cn`. The video client supports the 2026 `jy-lti-adapter` and `jy-application-resourcemanage` JWT flow for classroom video listings and timestamped subtitles, with fallback for legacy `jy-application-canvas-sjtu` launches.
 - **Interactive HTML review.** The [`sjtu-canvas-review-html` sub-skill](skills/sjtu-canvas-review-html/SKILL.md) uses a zero-dependency Python compiler to build single-file lecture pages and multi-lecture course hubs. Lecture pages use KaTeX 0.16.9 for math rendering and load the rendering assets from a CDN.
   - Five review filters and categorized teacher callouts for recommended methods, hidden conditions, exam guidance, and classroom corrections.
   - Collapsible worked examples with “why” annotations, method comparison tables, and common pitfalls.
@@ -17,7 +17,7 @@ Fetch SJTU Canvas courseware and timestamped classroom video subtitles, then tur
 
 ## Install
 
-Install the skills in a supported agent.
+Install both skills (`sjtu-canvas-review` and `sjtu-canvas-review-html`) in a supported agent.
 
 ```bash
 npx skills add Ferryyer/sjtu-canvas-review

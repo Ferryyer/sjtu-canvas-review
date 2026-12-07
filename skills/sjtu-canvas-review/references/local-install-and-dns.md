@@ -10,10 +10,10 @@ Installing from a raw `SKILL.md` URL may omit the CLI implementation and support
 git clone https://github.com/Ferryyer/sjtu-canvas-review.git /tmp/sjtu-canvas-review
 SKILL_DIR="$LOCALAPPDATA/hermes/skills/sjtu-canvas-review"
 cp -R /tmp/sjtu-canvas-review/scripts /tmp/sjtu-canvas-review/skills "$SKILL_DIR/"
-cp -R /tmp/sjtu-canvas-review/references "$SKILL_DIR/"
+cp -R /tmp/sjtu-canvas-review/skills/sjtu-canvas-review/references "$SKILL_DIR/"
 cp -R /tmp/sjtu-canvas-review/docs "$SKILL_DIR/"
 cp /tmp/sjtu-canvas-review/pyproject.toml /tmp/sjtu-canvas-review/uv.lock /tmp/sjtu-canvas-review/README.md "$SKILL_DIR/"
-cp /tmp/sjtu-canvas-review/SKILL.md /tmp/sjtu-canvas-review/.env.example /tmp/sjtu-canvas-review/SECURITY.md /tmp/sjtu-canvas-review/CONTRIBUTING.md /tmp/sjtu-canvas-review/LICENSE "$SKILL_DIR/"
+cp /tmp/sjtu-canvas-review/skills/sjtu-canvas-review/SKILL.md /tmp/sjtu-canvas-review/.env.example /tmp/sjtu-canvas-review/SECURITY.md /tmp/sjtu-canvas-review/CONTRIBUTING.md /tmp/sjtu-canvas-review/LICENSE "$SKILL_DIR/"
 cd "$SKILL_DIR"
 uv run main --help
 ```
@@ -29,7 +29,7 @@ printf 'BASE_URL=%s\n' "$( [ -n "$BASE_URL" ] && echo SET || echo MISSING )"
 printf 'OC_COOKIE=%s\n' "$( [ -n "$OC_COOKIE" ] && echo SET || echo MISSING )"
 ```
 
-These checks inspect exported variables only. The skill's `scripts/main.py` also loads `.env` from the skill directory, so `TOKEN` and `OC_COOKIE` may be present there even if not exported in the parent shell. Missing `TOKEN` prompts only when stdin is a terminal; non-interactive calls return an error. Check credential presence without printing values. See [credential precedence](../docs/credentials.md#保存和读取规则), including the fact that `study-note --workspace` loads the course Cookie but not the course Token.
+These checks inspect exported variables only. The skill's `scripts/main.py` also loads `.env` from the skill directory, so `TOKEN` and `OC_COOKIE` may be present there even if not exported in the parent shell. Missing `TOKEN` prompts only when stdin is a terminal; non-interactive calls return an error. Check credential presence without printing values. See [credential precedence](../../../docs/credentials.md#保存和读取规则), including the fact that `study-note --workspace` loads the course Cookie but not the course Token.
 
 ## Windows aiohttp / aiodns timeout workaround
 

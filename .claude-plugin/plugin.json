@@ -5,5 +5,5 @@
   "author": {
     "name": "Ferryyer"
   },
-  "skills": [".", "./skills/sjtu-canvas-review-html"]
+  "skills": ["./skills/sjtu-canvas-review", "./skills/sjtu-canvas-review-html"]
 }

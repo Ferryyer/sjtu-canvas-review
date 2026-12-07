@@ -30,10 +30,8 @@ uv run main --help
 scripts/        # CLI、Canvas API、SJTU 课堂视频、材料抽取和复习上下文生成逻辑
 tests/          # 单元测试与 CLI 行为测试
 docs/           # 凭证、CLI 和工作目录指南
-skills/         # 可独立安装的 HTML 复习页子技能
-references/     # 面向 agent 的复习工作流与排查说明
+skills/         # 双 Skill 包：sjtu-canvas-review/（含 references/）与 sjtu-canvas-review-html/
 README.md       # 面向学生用户的快速入口
-SKILL.md        # 面向 agent 的 skill 描述
 ```
 
 ## 贡献流程
@@ -100,7 +98,7 @@ OC_COOKIE="your_oc_cookie"
 - 对外输出日志时必须避免泄露 Cookie、Token 等敏感凭证。
 - 模型 Provider 由宿主 Agent 选择；模型密钥不进入 Canvas CLI 或课程复习上下文。
 
-文档更新时，请保持 README 简短，将配置步骤和命令详解放在 `docs/`，并同步 `SKILL.md` 中的链接与实际 CLI 行为。
+文档更新时，请保持 README 简短，将配置步骤和命令详解放在 `docs/`，并同步 `skills/*/SKILL.md` 中的链接与实际 CLI 行为。
 
 ## 致谢
 

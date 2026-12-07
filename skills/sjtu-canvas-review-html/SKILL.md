@@ -30,4 +30,4 @@ description: >-
      --output "<workspace>/reviews/index.html"
    ```
 
-4. **预览交付。** 在装有 `fshare` 的远程 Linux 服务器上自动使用 `file-share`。运行 `fshare "<html绝对路径>"` 登记单讲 HTML，或登记整个 `reviews` 目录以保留总览页的相对链接。验证预览及讲次链接后提供预览和下载入口。在本地桌面直接用浏览器打开 `review.html`，macOS 可运行 `open "<review.html>"`。
+4. **预览交付。** 生成完成后核验 HTML 页面与课程总览页的相对链接是否有效。在本地桌面环境直接用浏览器打开 `review.html`（macOS 可运行 `open "<review.html>"`，Windows 可运行 `start "" "<review.html>"`，Linux 桌面可运行 `xdg-open "<review.html>"`）；在无桌面的远程 Linux 服务器上，可通过 `python3 -m http.server`（配合 SSH 端口转发）或当前环境已配置的文件分享工具（如 `fshare`）提供预览与下载入口。
