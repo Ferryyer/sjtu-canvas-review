@@ -1,0 +1,4 @@
+interface:
+  display_name: "SJTU Canvas Review HTML"
+  short_description: "Compile lecture takeaways, worked examples, and teacher callouts into interactive KaTeX HTML"
+  default_prompt: "Use $sjtu-canvas-review-html to turn this lecture's study_note.md and transcript.txt into an interactive KaTeX HTML review webpage."

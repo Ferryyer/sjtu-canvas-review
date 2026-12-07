@@ -1,0 +1,4 @@
+interface:
+  display_name: "SJTU Canvas Review"
+  short_description: "Fetch SJTU Canvas slides & video subtitles and build review notes or HTML pages"
+  default_prompt: "Use $sjtu-canvas-review to fetch my SJTU Canvas lecture slides and classroom video transcript, then build an interactive HTML review page."

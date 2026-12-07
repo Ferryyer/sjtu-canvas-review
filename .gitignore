@@ -1,0 +1,26 @@
+.DS_Store
+
+# Local credentials
+.env
+.env.*
+!.env.example
+*.cookies
+
+# Python environments, caches, and build products
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.py[cod]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Local course materials and outputs
+*.log
+transcripts/
+materials/
+reviews/
+videos_*
+download_*

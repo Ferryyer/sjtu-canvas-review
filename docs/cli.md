@@ -1,0 +1,120 @@
+# CLI 手册
+
+[返回 README](../README.md) · [凭证配置](credentials.md) · [工作目录与输出](workspace.md)
+
+CLI 适合手动验证和 Agent 工具调用。日常复习可以直接向 Agent 描述任务，无需记忆命令。
+
+## 安装与帮助
+
+需要 Python 3.12+ 和 [uv](https://docs.astral.sh/uv/)。安装完整仓库：
+
+```bash
+git clone https://github.com/Ferryyer/sjtu-canvas-review.git
+cd sjtu-canvas-review
+uv sync
+uv run main --help
+```
+
+`main` 和 `sjtu-canvas` 是同一入口，也可以运行 `uv run sjtu-canvas --help`。下文命令均在 skill 仓库目录中执行，`<course_id>` 等为需要替换的占位符。示例使用单行写法，便于在 Bash 和 PowerShell 中使用；有空格的路径需加引号。
+
+如果安装工具只下载了 `SKILL.md`，请补齐仓库的 `scripts/`、`skills/`、`references/`、`docs/`、`pyproject.toml`、`uv.lock` 和 `README.md`。Hermes 的安装排查见 [本地安装说明](../references/local-install-and-dns.md)。
+
+## 配置
+
+先按 [凭证指南](credentials.md) 配置 skill 仓库的 `.env` 或进程环境变量：
+
+- `TOKEN`：Canvas API Token。当前 CLI 的所有子命令均需要；顶层帮助不需要。
+- `OC_COOKIE`：课堂视频与字幕功能额外需要的浏览器登录 Cookie。
+- `BASE_URL`：Canvas 地址，默认 `https://oc.sjtu.edu.cn`。
+
+全局选项放在子命令之前：`--token`、`--base-url`、`--json`。例如：
+
+```bash
+uv run main --json list-courses
+```
+
+`--json` 返回机器可读输出；Agent 应检查输出中的 `status` / `message`，因为部分现有命令发生错误后仍会以状态码 0 退出。不要仅凭退出码判断成功。
+
+## 课程与文件
+
+```bash
+uv run main --json list-courses
+uv run main --json get-me
+uv run main --json list-files <course_id>
+uv run main --json list-folders <course_id>
+```
+
+通过 `list-courses` 将课程名解析为 ID；同名课程需核对学期。通过 `list-files` 查找文件并获取 `url`，再下载：
+
+```bash
+uv run main --json download-file "<file_url>" --path "/path/to/course-workspace/materials"
+```
+
+文件 URL 可能有有效期，过期后重新查询。`--path` 是保存目录，默认当前目录。
+
+## 课堂视频与字幕
+
+列出视频 ID、标题和上课时间：
+
+```bash
+uv run main --json list-videos <course_id>
+```
+
+使用返回的实际视频 ID 下载字幕：
+
+```bash
+uv run main --json download-subtitle <course_id> --video-id "<video_id>" --out "/path/to/course-workspace/reviews"
+```
+
+`--out` 默认 `./reviews`。输出位于 `课程名/第N讲/` 下，包含 `transcript.txt` 和 `metadata.json`。
+
+`review-video` 是兼容别名，参数相同。目前这两条命令都只写入字幕文本与元数据，不生成 SRT 或最终 Markdown 复习笔记。没有平台字幕时会报错，不会自动调用语音转写服务。
+
+## 生成复习上下文
+
+先将课件放入课程工作目录，再运行：
+
+```bash
+uv run main --json study-note <course_id> --video-id "<video_id>" --material "hand15.pdf" --workspace "/path/to/course-workspace"
+```
+
+| 参数 | 说明 |
+| --- | --- |
+| `--video-id` | 必填，从 `list-videos` 获取 |
+| `--material` | 必填，本地课件文件名或关键词 |
+| `--workspace` | 课程工作目录，默认当前目录 |
+| `--out` | 输出目录，默认工作目录下的 `reviews/` |
+
+命令会读取课程目录的 Cookie、获取字幕、查找并抽取课件文本，生成 `study_note.md`、`transcript.txt` 和 `metadata.json`。`TOKEN` 仍来自 skill 仓库或进程环境。命令不会自动下载缺失课件，也不会调用 LLM；最终笔记交给 Agent 整理。
+
+可用材料类型、输出目录与重复执行行为见 [工作目录说明](workspace.md)。
+
+## 作业
+
+查看作业：
+
+```bash
+uv run main --json list-assignments <course_id>
+```
+
+在核对课程、作业 ID 和待交文件后提交；这会向 Canvas 写入正式作业提交：
+
+```bash
+uv run main --json submit <course_id> <assignment_id> "/path/to/answer.pdf" --comment "My submission"
+```
+
+支持在作业 ID 后提供多个文件。Agent 仅应在用户要求提交时执行此命令。
+
+## 排查问题
+
+| 现象 | 处理方式 |
+| --- | --- |
+| 找不到 `main` / `scripts` | 检查是否安装完整仓库，在仓库目录执行 `uv sync` |
+| `TOKEN missing and stdin is non-interactive.` | 在 skill `.env` 或进程环境中配置 Token；不要只放在课程目录 |
+| 视频登录表单 / `tokenId` 解析失败 | 重新登录，更新 `OC_COOKIE` |
+| 未找到课堂视频入口 | 检查课程是否开放视频；也可能是页面结构变化 |
+| `No platform subtitle found for this video` | 平台暂无字幕；改用可用课件并标注缺失 |
+| 材料未找到 / 抽取失败 | 核对文件名与工作目录；旧 `.ppt` 先转 `.pptx`，扫描件另行 OCR |
+| Windows DNS 超时 | 参考 [本地安装与 DNS 排查](../references/local-install-and-dns.md) |
+
+开发环境与测试方法见 [贡献指南](../CONTRIBUTING.md)。

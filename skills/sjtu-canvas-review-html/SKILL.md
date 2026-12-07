@@ -1,0 +1,33 @@
+---
+name: sjtu-canvas-review-html
+description: >-
+  基于 `sjtu-canvas-review` 抓取的课程课件与课堂视频时间戳字幕，提炼有用核心重点、关键例题分步精解与老师课堂强调/避坑内容，编译生成单文件可交互 KaTeX HTML 复习网页及课程总览页。
+  用户要求将 Canvas 课堂视频或讲义制作成 HTML 复习网页、考前冲刺交互讲义、带例题与老师重点的可视化复习页，或在 `sjtu-canvas-review` 生成 `study_note.md` / `transcript.txt` 后需要网页化复习产物时使用。
+  拉取 SJTU Canvas 课程列表、PDF 课件与视频字幕先走 `sjtu-canvas-review`；也可用本地课件与字幕直接编写复习数据。
+---
+
+# SJTU Canvas 课程复习网页
+
+1. **核验并对齐双源证据。** 检查工作区的 `study_note.md`、`transcript.txt` 与 `materials/*.pdf`。如果最新字幕实际讲解的是另一份本地课件，按正文关键词定位对应课件和 PDF 页码。缺少课件或字幕时，在受影响的条目中写明证据缺口。页码 `Page` 和时间戳 `[MM:SS]` 均需核实。
+2. **提炼三类复习内容。** 先读 [Schema 与教学规范](references/schema-and-pedagogy.md)，再写 `review_data.json`。
+   - **有用重点（`knowledge_points`）** 先用一句话解释要解决的问题，再给精确定义、核心公式和推导骨架。可用 `flow_steps` 展示推导流程。标记 `must_know`、`high_freq` 或 `familiar`，附核实的页码和时间戳。
+   - **老师强调与考情分流（`teacher_callouts`）** 从字幕提炼主推解法（`recommended_method`）、课件省略的前提或桥梁性质（`hidden_condition`）、明确不用背或了解即可的内容（`exam_relief`）、课堂纠错或答疑中的易错点（`qa_pitfall`）。
+   - **关键例题分步精讲（`worked_examples`）** 保留原题条件，给出破题切入点。每步填写 `title`、`content` 和解释这样做的 `why`，支持折叠自测。有多种有价值的解法时，用 `comparison` 比较，另列本题易错点。
+   - **易错对照与自测（`pitfalls`、`quiz`）** 对照常见误区和正确做法，编写 3–5 道自测题，使用即时判分的 `choice` 和可翻看提示及解析的 `free_response`。
+3. **编译并校验。** 将每讲数据和 HTML 保存在同一目录。`<skill_dir>` 是本子技能的安装目录。编译器只用 Python 标准库。在统一仓库根目录也可运行 `uv run review-html build ...`、`uv run review-html validate ...` 和 `uv run review-html build-index ...`。
+
+   ```bash
+   python3 "<skill_dir>/scripts/build_review_html.py" build \
+     --input "<workspace>/reviews/<lesson>/review_data.json" \
+     --output "<workspace>/reviews/<lesson>/review.html"
+   ```
+
+   同一课程已有多讲时，生成课程导航总页。
+
+   ```bash
+   python3 "<skill_dir>/scripts/build_review_html.py" build-index \
+     --reviews-dir "<workspace>/reviews" --course-name "<课程名>" \
+     --output "<workspace>/reviews/index.html"
+   ```
+
+4. **预览交付。** 在装有 `fshare` 的远程 Linux 服务器上自动使用 `file-share`。运行 `fshare "<html绝对路径>"` 登记单讲 HTML，或登记整个 `reviews` 目录以保留总览页的相对链接。验证预览及讲次链接后提供预览和下载入口。在本地桌面直接用浏览器打开 `review.html`，macOS 可运行 `open "<review.html>"`。

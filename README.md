@@ -1,0 +1,74 @@
+# SJTU Canvas Review
+
+[![skills.sh](https://skills.sh/b/Ferryyer/sjtu-canvas-review?style=flat-square)](https://skills.sh/Ferryyer/sjtu-canvas-review)
+
+Fetch SJTU Canvas courseware and timestamped classroom video subtitles, then turn verified lecture sources into Markdown notes or interactive KaTeX review pages.
+
+面向上海交通大学学生的课程复习技能。获取 Canvas 课件、作业信息和带时间戳的课堂字幕，整理为 Markdown 笔记或可交互的 HTML 复习页。
+
+## Capabilities
+
+- **Canvas and classroom video.** Browse courses, courseware, and assignments on `oc.sjtu.edu.cn`. The video client supports the 2026 `jy-lti-adapter` and `jy-application-resourcemanage` JWT flow for classroom video listings and timestamped subtitles, with fallback for legacy `jy-application-canvas-sjtu` launches.
+- **Interactive HTML review.** The [`sjtu-canvas-review-html` sub-skill](skills/sjtu-canvas-review-html/SKILL.md) uses a zero-dependency Python compiler to build single-file lecture pages and multi-lecture course hubs. Lecture pages use KaTeX 0.16.9 for math rendering and load the rendering assets from a CDN.
+  - Five review filters and categorized teacher callouts for recommended methods, hidden conditions, exam guidance, and classroom corrections.
+  - Collapsible worked examples with “why” annotations, method comparison tables, and common pitfalls.
+  - Browser-local mastery tracking and a three-color text highlighter, instant grading for multiple-choice quizzes, and print-to-PDF support.
+  - Validation for JSON LaTeX escapes and balanced math delimiters, plus HTML checks for raw `<` inequalities.
+
+## Install
+
+Install the skills in a supported agent.
+
+```bash
+npx skills add Ferryyer/sjtu-canvas-review
+```
+
+For the unified CLI, open the complete installed repository or clone it, then run `uv sync` from its root. The CLI requires Python 3.12+ and uv.
+
+```bash
+git clone https://github.com/Ferryyer/sjtu-canvas-review.git
+cd sjtu-canvas-review
+uv sync
+```
+
+Copy `.env.example` to a local `.env` and set your Canvas `TOKEN`. Set `OC_COOKIE` for classroom video and subtitles. The optional `BASE_URL` defaults to SJTU Canvas. See the [credentials guide](docs/credentials.md).
+
+## Example prompts
+
+> 用 $sjtu-canvas-review 找到我指定的课程和讲次，结合课件与课堂字幕整理 Markdown 复习笔记，标明核实过的课件页码和视频时间戳。
+
+> Use $sjtu-canvas-review and $sjtu-canvas-review-html to turn the selected lecture into an interactive review page. Include the teacher’s recommended methods, worked examples, pitfalls, and a short self-test. Link it from the course index if other lecture reviews exist.
+
+## CLI and compiler reference
+
+```bash
+uv run main --json list-courses
+uv run main --json list-files "<course_id>"
+uv run main --json list-assignments "<course_id>"
+uv run main --json list-videos "<course_id>"
+uv run main --json download-subtitle "<course_id>" --video-id "<video_id>"
+uv run main --json study-note "<course_id>" --video-id "<video_id>" --material "<lecture.pdf>" --workspace "<course-workspace>"
+```
+
+`sjtu-canvas` is an alias for `main`. The `study-note` command prepares source context in `study_note.md` and `transcript.txt`. The agent uses that context to write the finished Markdown notes or prepare `review_data.json`. See the [Canvas CLI guide](docs/cli.md) and [workspace layout](docs/workspace.md).
+
+```bash
+uv run review-html validate --input "<course-workspace>/reviews/<lesson>/review_data.json"
+uv run review-html build --input "<course-workspace>/reviews/<lesson>/review_data.json" --output "<course-workspace>/reviews/<lesson>/review.html"
+uv run review-html build-index --reviews-dir "<course-workspace>/reviews" --course-name "<course name>" --output "<course-workspace>/reviews/index.html"
+```
+
+To run the HTML sub-skill by itself, use `python3 "<skill_dir>/scripts/build_review_html.py" --help`. See the [review JSON schema and writing guide](skills/sjtu-canvas-review-html/references/schema-and-pedagogy.md).
+
+## Tests
+
+```bash
+uv sync --extra dev
+uv run python -m pytest -q
+```
+
+## Privacy and license
+
+Keep Canvas tokens, session cookies, and nonpublic course materials private. Use placeholders in examples and fixtures. Share course content only when permitted. Cite slide pages and video timestamps you have verified. See the [security policy](SECURITY.md).
+
+Released under the [MIT License](LICENSE). The Canvas CLI and original study-note workflow build on [leinfinitr/sjtu-canvas-skill](https://github.com/leinfinitr/sjtu-canvas-skill).

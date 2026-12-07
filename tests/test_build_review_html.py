@@ -1,0 +1,323 @@
+import importlib.util
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "skills" / "sjtu-canvas-review-html" / "scripts" / "build_review_html.py"
+SHIM = ROOT / "scripts" / "build_review_html.py"
+SPEC = importlib.util.spec_from_file_location("build_review_html", SCRIPT)
+review = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(review)
+
+
+def sample_review():
+    return {
+        "meta": {
+            "course_name": "数学方法",
+            "course_code": "MATH-EXAMPLE",
+            "teacher": "示例教师",
+            "lecture_title": "波动方程的初值问题",
+            "date": "2026-12-01",
+            "slide_source": "示例课件.pdf · Page 1–3",
+            "video_source": "示例课堂视频",
+            "one_line_takeaway": "先确认初值，再选择解法。",
+        },
+        "overview": {
+            "exam_focus_summary": "**检查初值**再处理外力项。",
+            "roadmap_steps": [{"label": "齐次化", "detail": "构造特解"}],
+        },
+        "teacher_callouts": [{
+            "id": "tc-1",
+            "category": "recommended_method",
+            "title": "先构造特解",
+            "detail": "用线性相减处理外力。",
+            "quote_or_context": "课堂比较了两种方法。",
+            "source": "视频 [08:20]",
+        }],
+        "knowledge_points": [{
+            "id": "kp-1",
+            "title": "差函数初值",
+            "priority": "must_know",
+            "source": "课件 Page 2 · 视频 [08:20]",
+            "intuition": "把外力吸收到一个已知函数中。",
+            "definition_or_formula": r"当 $x_1 + at \le x < x_2 - at$ 时适用。",
+            "derivation_notes": ["原式减去特解所满足的方程。"],
+            "flow_steps": [{"step": "S1", "text": "重算初值"}],
+            "takeaway": "差函数的初值要重新计算。",
+        }],
+        "worked_examples": [{
+            "id": "ex-1",
+            "title": "常数外力",
+            "difficulty": "高频必刷",
+            "source": "课件 Page 3",
+            "problem": r"求零初值问题 $$u_{tt}-c^2u_{xx}=1.$$",
+            "strategy": "寻找仅依赖时间的特解。",
+            "steps": [{
+                "title": "计算特解",
+                "content": r"令 $w=\frac{t^2}{2}$。",
+                "why": "常数外力允许取与空间无关的特解。",
+            }],
+            "comparison": {
+                "summary": "由外力形式决定选法。",
+                "rows": [{
+                    "method": "特解法",
+                    "pros": "计算短",
+                    "cons": "需要构造特解",
+                    "when_to_use": "外力为常数时",
+                }],
+            },
+            "pitfalls": ["检查两个初值。"],
+        }],
+        "pitfalls": [{
+            "id": "pf-1",
+            "title": "遗漏初值",
+            "wrong": "直接沿用原初值。",
+            "right": "从原初值减去特解对应的初值。",
+            "source": "视频 [12:05]",
+        }],
+        "quiz": [
+            {
+                "id": "q-1",
+                "type": "choice",
+                "question": "哪一种是常数外力为 1 的特解？",
+                "options": ["$w=t$", "$w=t^2/2$"],
+                "answer_index": 1,
+                "explanation": "对后者求两次时间导数得到 1。",
+                "source": "课件 Page 3",
+            },
+            {
+                "id": "q-2",
+                "type": "free_response",
+                "question": "如何计算差函数速度初值？",
+                "hint": "对差函数求时间导数。",
+                "answer": "$v_t(0,x)=u_t(0,x)-w_t(0,x)$。",
+                "source": "视频 [12:05]",
+            },
+        ],
+    }
+
+
+class ReviewValidationTests(unittest.TestCase):
+    def test_full_review_renders_valid_html(self):
+        data = sample_review()
+        self.assertEqual(review.validate_review_data(data), [])
+        document = review.render_lesson_html(data)
+        self.assertEqual(review.validate_html_output(document), [])
+        for token in (
+            '<html lang="zh-CN">', 'katex@0.16.9/dist/katex.min.js',
+            '<main class="paper">', '<details class="step-item" open>',
+            'data-answer-index="1"', 'data-mastery="knowledge:kp-1"',
+            'id="hl-toolbar"', 'id="mastery-progress"',
+        ):
+            with self.subTest(token=token):
+                self.assertIn(token, document)
+        for section in ("overview", "teacher", "core", "examples", "pitfalls", "quiz"):
+            self.assertIn(f'id="sec-{section}"', document)
+
+    def test_math_is_escaped_without_inline_markdown(self):
+        source = (
+            r"**正文** `code` $x_1 + at \le x < x_2 - at$ $u_1 & u_2$ "
+            r"$a_1 * b_2 **literal** _italic_ \hat{u}_t$ "
+            r"$$\text{**literal**} + a*b _italic_ $$" "\n<script>"
+        )
+        result = review.format_rich_text(source)
+        self.assertIn("<strong>正文</strong> <code>code</code>", result)
+        self.assertIn(r"$x_1 + at \le x &lt; x_2 - at$", result)
+        self.assertIn("$u_1 &amp; u_2$", result)
+        self.assertIn(r"$a_1 * b_2 **literal** _italic_ \hat{u}_t$", result)
+        self.assertIn(r"$$\text{**literal**} + a*b _italic_ $$", result)
+        self.assertIn("<br>&lt;script&gt;", result)
+        self.assertNotIn("<em>", result)
+        self.assertEqual(result.count("<strong>"), 1)
+
+    def test_escaped_dollars_and_display_blocks(self):
+        data = sample_review()
+        data["meta"]["one_line_takeaway"] = (
+            r"约 \$4，且 $x < y$，$$a+\text{\$}$$，再比较 $p > q$。"
+        )
+        self.assertEqual(review.validate_review_data(data), [])
+        formatted = review.format_rich_text(data["meta"]["one_line_takeaway"])
+        self.assertIn('class="literal-dollar">&#36;</span>4', formatted)
+        self.assertIn(r"$$a+\text{\$}$$", formatted)
+        self.assertEqual(review.validate_html_output(review.render_lesson_html(data)), [])
+
+    def test_unbalanced_delimiters_have_exact_field_path(self):
+        for formula in ("$x+1", "$$x+1$", "$x $$y$$ z$"):
+            with self.subTest(formula=formula):
+                data = sample_review()
+                data["worked_examples"][0]["steps"][0]["content"] = formula
+                errors = review.validate_review_data(data)
+                self.assertTrue(any(
+                    "$.worked_examples[0].steps[0].content" in error and "unbalanced" in error
+                    for error in errors
+                ), errors)
+        data = sample_review()
+        data["extra"] = {"non-identifier field": ["$$x"]}
+        errors = review.validate_review_data(data)
+        self.assertTrue(any('$.extra["non-identifier field"][0]' in error for error in errors))
+
+    def test_decoded_control_characters_point_to_json_escaping(self):
+        bad_values = (
+            r'"\frac{1}{2}"', r'"\beta"', r'"\begin{aligned}"', r'"$\theta$"',
+            r'"\times"', r'"\text{abc}"', r'"\right)"', r'"\rho"', r'"$x\t+y$"',
+        )
+        for bad_value in bad_values:
+            with self.subTest(bad_value=bad_value):
+                data = sample_review()
+                data["knowledge_points"][0]["definition_or_formula"] = json.loads(bad_value)
+                errors = review.validate_review_data(data)
+                self.assertTrue(any(
+                    "$.knowledge_points[0].definition_or_formula" in error
+                    and "Escape LaTeX backslashes in JSON" in error
+                    and r"\\frac" in error
+                    and r"\\beta" in error
+                    for error in errors
+                ), errors)
+        data["knowledge_points"][0]["definition_or_formula"] = r"$\frac{1}{2}\beta\times \rho$"
+        self.assertEqual(review.validate_review_data(data), [])
+
+    def test_sources_and_enums_are_checked(self):
+        data = sample_review()
+        for group in review.CARD_LABELS:
+            del data[group][0]["source"]
+        data["teacher_callouts"][0]["category"] = []
+        data["knowledge_points"][0]["priority"] = "exam"
+        data["quiz"][0]["type"] = "multiple_choice"
+        errors = review.validate_review_data(data)
+        for group in review.CARD_LABELS:
+            self.assertTrue(any(f"$.{group}[0].source" in error for error in errors), errors)
+        for path in ("teacher_callouts[0].category", "knowledge_points[0].priority", "quiz[0].type"):
+            self.assertTrue(any(path in error and "one of" in error for error in errors), errors)
+
+    def test_nested_shapes_and_choice_indices(self):
+        data = sample_review()
+        data["overview"]["roadmap_steps"] = [{"label": "步骤"}]
+        data["worked_examples"][0]["comparison"]["rows"][0]["pros"] = None
+        data["quiz"][0]["options"] = ["仅有一项"]
+        data["quiz"][0]["answer_index"] = True
+        errors = review.validate_review_data(data)
+        for path in (
+            "overview.roadmap_steps[0].detail", "comparison.rows[0].pros",
+            "quiz[0].options", "quiz[0].answer_index",
+        ):
+            self.assertTrue(any(path in error for error in errors), errors)
+        data["quiz"][0]["answer_index"] = 2
+        self.assertTrue(any("out of range" in error for error in review.validate_review_data(data)))
+
+    def test_optional_fields_and_empty_pitfalls(self):
+        data = sample_review()
+        del data["knowledge_points"][0]["flow_steps"]
+        del data["worked_examples"][0]["comparison"]
+        data["pitfalls"] = []
+        self.assertEqual(review.validate_review_data(data), [])
+        self.assertEqual(review.validate_html_output(review.render_lesson_html(data)), [])
+        data["knowledge_points"] = []
+        self.assertIn("$.knowledge_points: expected at least one item", review.validate_review_data(data))
+
+    def test_html_gate_detects_raw_math_inequalities(self):
+        document = review.render_lesson_html(sample_review())
+        for bad_math in ("$x < y$", "$x<y$", "$x <b> y$", "$$a < b$$"):
+            with self.subTest(bad_math=bad_math):
+                broken = document.replace("</main>", bad_math + "</main>")
+                self.assertTrue(any("raw '<'" in error for error in review.validate_html_output(broken)))
+        repeated_doctype = document.replace("<head>", "<!DOCTYPE HTML><head>")
+        self.assertIn("expected exactly one <!doctype html>", review.validate_html_output(repeated_doctype))
+        self.assertEqual(review.validate_html_output(document.replace("<!doctype html>", "<!DOCTYPE HTML>")), [])
+
+
+class ReviewCliTests(unittest.TestCase):
+    def run_cli(self, *args, script=SCRIPT):
+        return subprocess.run(
+            [sys.executable, str(script), *map(str, args)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=False,
+        )
+
+    def assert_success(self, result):
+        self.assertEqual(result.returncode, 0, result.stderr)
+        status = json.loads(result.stdout)
+        self.assertEqual(status["status"], "success")
+        return status
+
+    def write_fixture(self, path, data):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+    def test_root_shim_help_and_validate(self):
+        help_result = self.run_cli("--help", script=SHIM)
+        self.assertEqual(help_result.returncode, 0, help_result.stderr)
+        self.assertIn("build-index", help_result.stdout)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Path(tmp) / "review_data.json"
+            self.write_fixture(fixture, sample_review())
+            checked = self.assert_success(self.run_cli("validate", "--input", fixture, script=SHIM))
+            self.assertEqual(checked["stats"]["quiz"], 2)
+
+    def test_cli_build_validate_and_course_index(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data = sample_review()
+            first = root / "weeks" / "第一讲 #1" / "review_data.json"
+            first_html = first.with_name("review.html")
+            self.write_fixture(first, data)
+            checked = self.assert_success(self.run_cli("validate", "--input", first))
+            self.assertEqual(checked["stats"]["quiz"], 2)
+
+            built = self.assert_success(self.run_cli("build", "--input", first, "--output", first_html))
+            self.assertEqual(built["output"], str(first_html))
+            self.assertEqual(review.validate_html_output(first_html.read_text(encoding="utf-8")), [])
+            original = first_html.read_bytes()
+            self.assert_success(self.run_cli("build", "--input", first, "--output", first_html))
+            self.assertEqual(first_html.read_bytes(), original)
+
+            earlier = root / "week-two" / "review_data.json"
+            earlier_html = earlier.with_name("lesson & example.html")
+            data["meta"].update(date="2026-10-01", lecture_title="较早的讲次")
+            self.write_fixture(earlier, data)
+            self.assert_success(self.run_cli("build", "--input", earlier, "--output", earlier_html))
+            self.write_fixture(root / "未编译" / "review_data.json", {})
+
+            index = root / "navigation" / "index.html"
+            status = self.assert_success(self.run_cli(
+                "build-index", "--reviews-dir", root, "--course-name", "数学 <方法>", "--output", index,
+            ))
+            self.assertEqual(status["stats"], {"lectures": 2})
+            document = index.read_text(encoding="utf-8")
+            self.assertEqual(review.validate_html_output(document), [])
+            self.assertIn("数学 &lt;方法&gt;", document)
+            self.assertLess(document.index("较早的讲次"), document.index("波动方程的初值问题"))
+            self.assertIn('href="../weeks/%E7%AC%AC%E4%B8%80%E8%AE%B2%20%231/review.html"', document)
+            self.assertIn('href="../week-two/lesson%20%26%20example.html"', document)
+
+    def test_invalid_build_reports_failure_without_overwriting_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data = sample_review()
+            data["quiz"][0]["source"] = ""
+            source = root / "review_data.json"
+            output = root / "review.html"
+            self.write_fixture(source, data)
+            output.write_text("previous content", encoding="utf-8")
+            for command in ("build", "validate"):
+                with self.subTest(command=command):
+                    args = [command, "--input", source]
+                    if command == "build":
+                        args.extend(("--output", output))
+                    result = self.run_cli(*args)
+                    self.assertEqual(result.returncode, 1)
+                    failure = json.loads(result.stderr)
+                    self.assertEqual(failure["status"], "error")
+                    self.assertTrue(any("$.quiz[0].source" in error for error in failure["errors"]))
+            self.assertEqual(output.read_text(encoding="utf-8"), "previous content")
+
+
+if __name__ == "__main__":
+    unittest.main()
