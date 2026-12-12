@@ -8,12 +8,14 @@ This project uses simple, human-written release notes. The format is inspired by
 
 ### Added
 
+- Course indexes report skipped lecture sources. `build-index --strict` requires an HTML page for each source and preserves the previous index on failure.
 - Standalone interactive HTML review compiler and course index builder.
 - Dedicated guides for Canvas credentials, CLI usage, and course workspaces under `docs/`.
 - Open-source project governance files, including license, contributing guide, security policy, code of conduct, and CI workflow.
 
 ### Changed
 
+- Course index generation refuses to replace lecture data, lecture pages and unrelated files.
 - Shortened the README and skill entrypoint, linking detailed instructions and correcting credential-loading and transcript-output descriptions.
 - Made the transcript output-layout test independent of operating-system path separators.
 - Project metadata is being refined for clearer open-source distribution.
