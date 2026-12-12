@@ -290,12 +290,84 @@ class ReviewCliTests(unittest.TestCase):
                 "build-index", "--reviews-dir", root, "--course-name", "数学 <方法>", "--output", index,
             ))
             self.assertEqual(status["stats"], {"lectures": 2})
+            self.assertEqual(status["skipped"], ["未编译/review_data.json"])
             document = index.read_text(encoding="utf-8")
             self.assertEqual(review.validate_html_output(document), [])
             self.assertIn("数学 &lt;方法&gt;", document)
             self.assertLess(document.index("较早的讲次"), document.index("波动方程的初值问题"))
             self.assertIn('href="../weeks/%E7%AC%AC%E4%B8%80%E8%AE%B2%20%231/review.html"', document)
             self.assertIn('href="../week-two/lesson%20%26%20example.html"', document)
+
+    def run_index(self, root, output, *extra):
+        return self.run_cli(
+            "build-index", "--reviews-dir", root, "--course-name", "数学", "--output", output, *extra,
+        )
+
+    def test_index_protects_inputs_lectures_and_unrelated_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for lesson in ("first", "custom", "draft"):
+                self.write_fixture(root / lesson / "review_data.json", sample_review())
+            for name in ("first/review.html", "custom/lecture.html", "first/index.html", "notes.md"):
+                (root / name).write_text("previous content", encoding="utf-8")
+
+            for name in (
+                "first/review_data.json", "draft/review_data.json", "first/review.html",
+                "custom/lecture.html", "first/index.html", "notes.md",
+            ):
+                with self.subTest(file=name):
+                    output = root / name
+                    original = output.read_bytes()
+                    result = self.run_index(root, output)
+                    self.assertEqual(result.returncode, 1)
+                    self.assertEqual(json.loads(result.stderr)["status"], "error")
+                    self.assertEqual(output.read_bytes(), original)
+            for name in ("draft/review.html", "review_data.json"):
+                output = root / name
+                self.assertEqual(self.run_index(root, output).returncode, 1)
+                self.assertFalse(output.exists())
+
+    def test_index_does_not_replace_symbolic_links(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.write_fixture(root / "one" / "review_data.json", sample_review())
+            (root / "one" / "review.html").write_text("lesson", encoding="utf-8")
+            index = root / "index.html"
+            self.assert_success(self.run_index(root, index))
+            alias = root / "alias.html"
+            try:
+                alias.symlink_to(index)
+            except OSError as error:
+                self.skipTest(f"symlinks unavailable: {error}")
+            self.assertEqual(self.run_index(root, alias).returncode, 1)
+            self.assertTrue(alias.is_symlink())
+
+    def test_strict_index_lists_missing_lectures_and_preserves_previous_index(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.write_fixture(root / "one" / "review_data.json", sample_review())
+            (root / "one" / "lesson.html").write_text("lesson", encoding="utf-8")
+            output = root / "one" / "course.html"
+            for _ in range(2):
+                status = self.assert_success(self.run_index(root, output, "--strict"))
+                self.assertEqual(status["stats"]["lectures"], 1)
+            original = output.read_bytes()
+
+            for name in ("week 3", "第二讲"):
+                self.write_fixture(root / name / "review_data.json", {})
+            result = self.run_index(root, output, "--strict")
+            self.assertEqual(result.returncode, 1)
+            errors = json.loads(result.stderr)["errors"]
+            self.assertEqual(len(errors), 2)
+            self.assertIn("week 3/review_data.json", errors[0])
+            self.assertIn("第二讲/review_data.json", errors[1])
+            self.assertEqual(output.read_bytes(), original)
+
+            # A previously generated index must not count as another lecture.
+            result = self.assert_success(self.run_index(root, root / "index.html"))
+            self.assertEqual(result["stats"]["lectures"], 1)
+            self.assertEqual(result["skipped"], ["week 3/review_data.json", "第二讲/review_data.json"])
+            self.assertNotIn("week 3", (root / "index.html").read_text(encoding="utf-8"))
 
     def test_invalid_build_reports_failure_without_overwriting_output(self):
         with tempfile.TemporaryDirectory() as tmp:

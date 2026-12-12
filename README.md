@@ -58,6 +58,10 @@ uv run review-html build --input "<course-workspace>/reviews/<lesson>/review_dat
 uv run review-html build-index --reviews-dir "<course-workspace>/reviews" --course-name "<course name>" --output "<course-workspace>/reviews/index.html"
 ```
 
+`build-index` lists uncompiled lessons in the JSON `skipped` array. Add `--strict` for a complete course handoff. A missing lecture page then leaves the previous index untouched. Choose a new output path or reuse a generated course index.
+
+课程总览默认在 `skipped` 中列出缺少 HTML 的讲次。交付前加 `--strict`，发现缺页时会报错并保留旧总览。请使用新路径或已有的编译器总览文件，保留 `review.html` 和 `review_data.json` 给单讲使用。
+
 To run the HTML sub-skill by itself, use `python3 "<skill_dir>/scripts/build_review_html.py" --help`. See the [review JSON schema and writing guide](skills/sjtu-canvas-review-html/references/schema-and-pedagogy.md).
 
 ## Tests

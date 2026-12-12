@@ -22,12 +22,12 @@ description: >-
      --output "<workspace>/reviews/<lesson>/review.html"
    ```
 
-   同一课程已有多讲时，生成课程导航总页。
+   同一课程已有多讲时，生成课程导航总页。交付前用 `--strict` 检查每个 `review_data.json` 都有对应的讲义 HTML。分批编译时可省略该选项，检查返回的 `skipped` 列表。总览可写入新文件或覆盖先前生成的总览。
 
    ```bash
    python3 "<skill_dir>/scripts/build_review_html.py" build-index \
      --reviews-dir "<workspace>/reviews" --course-name "<课程名>" \
-     --output "<workspace>/reviews/index.html"
+     --output "<workspace>/reviews/index.html" --strict
    ```
 
 4. **预览交付。** 生成完成后核验 HTML 页面与课程总览页的相对链接是否有效。在本地桌面环境直接用浏览器打开 `review.html`（macOS 可运行 `open "<review.html>"`，Windows 可运行 `start "" "<review.html>"`，Linux 桌面可运行 `xdg-open "<review.html>"`）；在无桌面的远程 Linux 服务器上，可通过 `python3 -m http.server`（配合 SSH 端口转发）或当前环境已配置的文件分享工具（如 `fshare`）提供预览与下载入口。

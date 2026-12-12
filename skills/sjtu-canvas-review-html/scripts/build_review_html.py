@@ -1259,29 +1259,55 @@ class ReviewError(Exception):
         self.errors = errors
 
 
-def build_index(reviews_dir, course_name, output):
+INDEX_MAIN = '<main class="paper index-paper">'
+
+
+def is_course_index(path):
+    # Recognize earlier compiler output too, including custom index filenames.
+    with path.open("rb") as handle:
+        return (
+            handle.readline().strip() == b"<!doctype html>"
+            and any(line.strip() == INDEX_MAIN.encode() for line in handle)
+            and any(line.startswith(INDEX_SCRIPT.encode()) for line in handle)
+        )
+
+
+def build_index(reviews_dir, course_name, output, *, strict=False, skipped=None):
     if not reviews_dir.is_dir():
         raise ReviewError([f"{reviews_dir}: reviews directory does not exist"])
+    if output.name.lower() in {"review.html", "review_data.json"}:
+        raise ReviewError([f"{output}: reserved lecture filename; use index.html for the course index"])
+    if output.is_symlink() or (output.exists() and not (output.is_file() and is_course_index(output))):
+        raise ReviewError([f"{output}: refusing to overwrite a file other than a generated course index"])
+    destination = output.resolve()
     lectures = []
+    missing = []
     for source in sorted(reviews_dir.rglob("review_data.json")):
         conventional = source.with_name("review.html")
+        if destination in (source.resolve(), conventional.resolve()):
+            raise ReviewError([f"{output}: course index conflicts with a lecture file"])
         if conventional.is_file():
             lesson = conventional
         else:
             candidates = [
                 path for path in sorted(source.parent.glob("*.html"))
-                if path.is_file() and path.name != "index.html" and path.resolve() != output.resolve()
+                if path.is_file() and path.name != "index.html" and not is_course_index(path)
             ]
             if not candidates:
+                missing.append(source.relative_to(reviews_dir).as_posix())
                 continue
             if len(candidates) > 1:
                 raise ReviewError([f"{source.parent}: multiple lecture HTML candidates; use review.html"])
             lesson = candidates[0]
-        if lesson.resolve() == output.resolve():
+        if lesson.resolve() == destination:
             raise ReviewError([f"{output}: course index would overwrite a lecture"])
         lectures.append((load_review(source), lesson))
+    if strict and missing:
+        raise ReviewError([f"{path}: missing lecture HTML; build review.html first" for path in missing])
     if not lectures:
         raise ReviewError([f"{reviews_dir}: no review_data.json with a sibling lecture HTML file"])
+    if skipped is not None:
+        skipped.extend(missing)
 
     lectures.sort(key=lambda entry: (entry[0]["meta"]["date"], entry[0]["meta"]["lecture_title"]))
     cards = []
@@ -1302,7 +1328,7 @@ def build_index(reviews_dir, course_name, output):
   <h1>{format_rich_text(course_name)}</h1>
 </header>
 {FALLBACK}
-<main class="paper index-paper">
+{INDEX_MAIN}
   <h2>讲次 · {len(lectures)}</h2>
   {"".join(cards)}
 </main>
@@ -1344,14 +1370,21 @@ def main(argv=None):
     index.add_argument("--reviews-dir", required=True, type=Path)
     index.add_argument("--course-name", required=True)
     index.add_argument("--output", required=True, type=Path)
+    index.add_argument(
+        "--strict", action="store_true", help="fail if any review_data.json has no lecture HTML",
+    )
 
     args = parser.parse_args(argv)
     try:
         result = {"status": "success"}
         if args.command == "build-index":
-            document, lecture_count = build_index(args.reviews_dir, args.course_name, args.output)
+            skipped = []
+            document, lecture_count = build_index(
+                args.reviews_dir, args.course_name, args.output, strict=args.strict, skipped=skipped,
+            )
             write_document(args.output, document)
             result["stats"] = {"lectures": lecture_count}
+            result["skipped"] = skipped
         else:
             data = load_review(args.input)
             result["stats"] = item_counts(data)
