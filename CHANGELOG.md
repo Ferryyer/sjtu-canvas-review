@@ -4,10 +4,13 @@ All notable changes to this project will be documented in this file.
 
 This project uses simple, human-written release notes. The format is inspired by [Keep a Changelog](https://keepachangelog.com/), and versioning is expected to follow semantic versioning once formal releases start.
 
-## [Unreleased]
+## [1.1.0] - 2026-12-12
 
 ### Added
 
+- `review-html demo --output-dir review-demo` creates an offline course with two editable statistics lessons and six practice questions.
+- `--no-cdn` keeps math source visible without requesting external assets on lecture and index pages.
+- Fresh wheel checks cover both the isolated compiler and the full CLI.
 - Course indexes report skipped lecture sources. `build-index --strict` requires an HTML page for each source and preserves the previous index on failure.
 - Standalone interactive HTML review compiler and course index builder.
 - Dedicated guides for Canvas credentials, CLI usage, and course workspaces under `docs/`.
@@ -15,6 +18,7 @@ This project uses simple, human-written release notes. The format is inspired by
 
 ### Changed
 
+- The HTML entry point loads independently of the campus client and its environment settings.
 - The HTML compiler checks all four supported math delimiter pairs, preserves inline code with literal dollar signs, and reports common JSON newline escapes in formulas.
 - Course index generation refuses to replace lecture data, lecture pages and unrelated files.
 - Shortened the README and skill entrypoint, linking detailed instructions and correcting credential-loading and transcript-output descriptions.

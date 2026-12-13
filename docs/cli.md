@@ -19,7 +19,25 @@ uv run main --help
 
 如果安装工具只下载了 `SKILL.md`，请补齐仓库的 `scripts/`、`skills/`、`docs/`、`pyproject.toml`、`uv.lock` 和 `README.md`。Hermes 的安装排查见 [本地安装说明](../skills/sjtu-canvas-review/references/local-install-and-dns.md)。
 
-## 配置
+## 无需登录的复习页
+
+在仓库根目录里，使用 Python 3.12 或更高版本即可运行。若已安装完整命令行工具，也可以把命令开头的 `python3 skills/sjtu-canvas-review-html/scripts/build_review_html.py` 换成 `review-html`。
+
+```bash
+python3 skills/sjtu-canvas-review-html/scripts/build_review_html.py demo --output-dir review-demo
+```
+
+直接打开 `review-demo/index.html`，选择加权平均数或中位数的示例。每讲有独立的 `review_data.json` 与 `review.html`。输出目录已存在时，命令退出并保留原文件。修改第一讲的 JSON 后，可执行以下命令更新页面和总览。
+
+```bash
+uv run review-html validate --input review-demo/01-weighted-mean/review_data.json
+uv run review-html build --input review-demo/01-weighted-mean/review_data.json --output review-demo/01-weighted-mean/review.html --no-cdn
+uv run review-html build-index --reviews-dir review-demo --course-name "数据里的直觉 · 体验课" --output review-demo/index.html --strict --no-cdn
+```
+
+示例默认关闭外部资源。自己的讲义和总览需分别指定 `--no-cdn` 才会省略 KaTeX 网络请求并保留公式源码。只重建总览不会修改已有讲义。编译器不读取校园登录配置。
+
+## 校园服务配置
 
 先按 [凭证指南](credentials.md) 配置 skill 仓库的 `.env` 或进程环境变量：
 

@@ -20,7 +20,7 @@ print('HERMES_HOME', os.environ.get('HERMES_HOME'))
 PY
 ```
 
-A successful local Windows/Git-Bash probe will typically show `MINGW64_NT...`, `/d/...` paths, and `LOCALAPPDATA=C:\Users\...\AppData\Local`. Once this is verified, proceed with the local course workspace rather than giving more backend-switching advice.
+A local Git Bash shell on Windows typically reports a MINGW system name, paths like `/d/...` and a defined `LOCALAPPDATA`. Keep the actual path private and continue with the local course workspace.
 
 ## Avoid Python `Path('/tmp')` for Git Bash temp files
 
