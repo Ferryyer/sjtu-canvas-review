@@ -6,12 +6,16 @@ This project uses simple, human-written release notes. The format is inspired by
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-13
+
 ### Added
 
 - `--katex-dir` embeds a trusted local KaTeX distribution in each lesson and course index, including in `demo`. The sample course now demonstrates inline and display formulas.
+- Printed quizzes have numbered options and writing space. Check **附自测答案** for a separate answer key.
 
 ### Fixed
 
+- Printing omits search notices, partial scores and revealed quiz feedback, and keeps headings with their content where possible.
 - Lecture builds protect other lessons, indexes, JSON files, symlinks and unrelated files. Both build commands check for edits to newly generated pages before replacing them.
 - The compiler accepts UTF-8 JSON with a leading BOM, reports malformed files by path, and returns valid JSON for Unicode paths on legacy console encodings.
 

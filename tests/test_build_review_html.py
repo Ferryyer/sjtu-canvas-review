@@ -2,6 +2,7 @@ import base64
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -120,6 +121,43 @@ class ReviewValidationTests(unittest.TestCase):
                 self.assertIn(token, document)
         for section in ("overview", "teacher", "core", "examples", "pitfalls", "quiz"):
             self.assertIn(f'id="sec-{section}"', document)
+
+    def test_print_key_matches_one_based_options_and_free_answers(self):
+        data = sample_review()
+        data["quiz"][0]["options"].append("最后一项")
+        data["quiz"][0]["answer_index"] = 2
+        data["quiz"][1]["answer"] = r"$2 < 3$ 与 **结论** <em>标签</em>"
+        page = review.render_lesson_html(data, no_cdn=True)
+        self.assertEqual(review.validate_html_output(page), [])
+        self.assertIn('id="print-with-answers" type="checkbox" autocomplete="off"', page)
+        self.assertNotIn('id="print-with-answers" type="checkbox" checked', page)
+        self.assertIn('data-answer-index="2"', page)
+        self.assertIn('class="print-option" data-no-highlight>（3）最后一项', page)
+        lesson, key = page.split('<aside id="print-answer-key" hidden', 1)
+        key = key.split("</aside>")[0]
+        self.assertIn('class="answer-space"', lesson)
+        self.assertNotIn("自测参考答案", lesson)
+        self.assertIn("自测参考答案", key)
+        self.assertIn("第 1 题 · 选项 3", key)
+        self.assertIn("最后一项", key)
+        self.assertIn(data["quiz"][0]["explanation"], key)
+        self.assertIn("第 2 题 · 简答", key)
+        self.assertIn("$2 &lt; 3$ 与 <strong>结论</strong> &lt;em&gt;标签&lt;/em&gt;", key)
+        self.assertNotIn(data["quiz"][1]["hint"], key)
+        self.assertNotIn("<em>标签</em>", key)
+
+    def test_print_omits_transient_state_and_separates_the_answer_sheet(self):
+        page = review.render_lesson_html(sample_review())
+        print_styles = page.split("@media print {")[1].split("@media (prefers-reduced-motion")[0]
+        for selector in ("#search-empty", "#quiz-score", ".quiz-reveal", ".quiz-feedback"):
+            with self.subTest(selector=selector):
+                self.assertRegex(print_styles, re.escape(selector) + r"[^{}]*\{\s*display: none !important")
+        self.assertIn("#print-answer-key:not([hidden])", print_styles)
+        self.assertIn("break-before: page", print_styles)
+        self.assertIn("break-after: avoid", print_styles)
+        self.assertIn("section[hidden], .review-card[hidden]", print_styles)
+        self.assertIn("beforeprint", page)
+        self.assertIn("afterprint", page)
 
     def test_math_is_escaped_without_inline_markdown(self):
         source = (

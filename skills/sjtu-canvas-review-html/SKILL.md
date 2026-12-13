@@ -37,3 +37,5 @@ description: >-
    ```
 
 4. **预览交付。** 生成完成后核验 HTML 页面与课程总览页的相对链接是否有效。在本地桌面环境直接用浏览器打开 `review.html`（macOS 可运行 `open "<review.html>"`，Windows 可运行 `start "" "<review.html>"`，Linux 桌面可运行 `xdg-open "<review.html>"`）；在无桌面的远程 Linux 服务器上，可通过 `python3 -m http.server`（配合 SSH 端口转发）或当前环境已配置的文件分享工具（如 `fshare`）提供预览与下载入口。
+
+   用户需要纸质练习或 PDF 时，从单讲页打印。默认完整展开例题，省略自测反馈。需要自测解析时勾选「附自测答案」，核对末尾独立答案页的题号、选项与公式。原 HTML 始终含有自测答案。
