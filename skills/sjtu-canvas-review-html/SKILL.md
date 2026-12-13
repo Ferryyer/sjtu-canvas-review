@@ -24,6 +24,8 @@ description: >-
      --output "<workspace>/reviews/<lesson>/review.html"
    ```
 
+   重建时编辑源 JSON。每讲单独建目录，已有 `review_data.json` 时用它生成同目录的讲义。只替换同类生成页面。遇到修改提示请保留原件，改用新路径。旧版页面（v1.1.0 及以前）没有内容校验，手工修改过的旧页面须先备份。
+
    同一课程已有多讲时，生成课程导航总页。交付前用 `--strict` 检查每个 `review_data.json` 都有对应的讲义 HTML。分批编译时可省略该选项，检查返回的 `skipped` 列表。总览可写入新文件或覆盖先前生成的总览。
 
    ```bash

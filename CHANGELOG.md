@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 This project uses simple, human-written release notes. The format is inspired by [Keep a Changelog](https://keepachangelog.com/), and versioning is expected to follow semantic versioning once formal releases start.
 
+## [Unreleased]
+
+### Fixed
+
+- Lecture builds protect other lessons, indexes, JSON files, symlinks and unrelated files. Both build commands check for edits to newly generated pages before replacing them.
+
 ## [1.1.0] - 2026-12-12
 
 ### Added

@@ -2,6 +2,7 @@
 """Validate lecture evidence and compile standalone review pages."""
 
 import argparse
+import hashlib
 import html
 import json
 import os
@@ -901,8 +902,8 @@ INDEX_SCRIPT = 'document.addEventListener("DOMContentLoaded", renderReviewMath);
 
 
 def page(title, body, script, *, no_cdn=False):
-    return f"""<!doctype html>
-<html lang="zh-CN">
+    kind = "index" if script == INDEX_SCRIPT else "lesson"
+    content = f"""<html lang="zh-CN" data-review-html="{kind}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -917,6 +918,8 @@ def page(title, body, script, *, no_cdn=False):
 </body>
 </html>
 """
+    digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
+    return f"<!doctype html>\n<!-- review-html sha256 {digest} -->\n{content}"
 
 
 FALLBACK = (
@@ -1266,23 +1269,70 @@ class ReviewError(Exception):
 INDEX_MAIN = '<main class="paper index-paper">'
 
 
-def is_course_index(path):
-    # Recognize earlier compiler output too, including custom index filenames.
+def legacy_page_kind(handle):
+    # Releases through 1.1.0 had no checksum. Require multiple layout and script markers.
+    for line in handle:
+        if line.strip() == INDEX_MAIN.encode():
+            return "index" if any(row.startswith(INDEX_SCRIPT.encode()) for row in handle) else None
+        if line.strip() == b'<main class="paper">':
+            if any(row.startswith(b"function readStorage(key, defaultValue) {") for row in handle) and any(
+                row.startswith(b"function setupQuiz(main) {") for row in handle
+            ):
+                return "lesson"
+            return None
+    return None
+
+
+def generated_page_kind(path, *, verify=False):
     with path.open("rb") as handle:
-        return (
-            handle.readline().strip() == b"<!doctype html>"
-            and any(line.strip() == INDEX_MAIN.encode() for line in handle)
-            and any(line.startswith(INDEX_SCRIPT.encode()) for line in handle)
-        )
+        if handle.readline(64).rstrip(b"\r\n") != b"<!doctype html>":
+            return None
+        marker = handle.readline(128)
+        if marker.rstrip(b"\r\n") == b'<html lang="zh-CN">':
+            return legacy_page_kind(handle)
+        tag = handle.readline(128)
+        match = re.fullmatch(rb'<html lang="zh-CN" data-review-html="(lesson|index)">\r?\n', tag)
+        if not match:
+            return None
+        if verify:
+            digest = hashlib.sha256(tag)
+            for block in iter(lambda: handle.read(65536), b""):
+                digest.update(block)
+            if marker != f"<!-- review-html sha256 {digest.hexdigest()} -->\n".encode():
+                raise ReviewError([f"{path}: generated page was edited; save the new page elsewhere"])
+        return match[1].decode()
+
+
+def is_course_index(path):
+    return generated_page_kind(path) == "index"
+
+
+def check_output(output, kind):
+    if output.suffix.lower() == ".json":
+        raise ReviewError([f"{output}: choose an HTML output path instead of a JSON file"])
+    if kind == "index" and output.name.lower() == "review.html":
+        raise ReviewError([f"{output}: reserved lecture filename; use index.html for the course index"])
+    if output.is_symlink() or (
+        output.exists() and (not output.is_file() or generated_page_kind(output, verify=True) != kind)
+    ):
+        raise ReviewError([f"{output}: refusing to overwrite a file other than a generated {kind} page"])
+
+
+def check_lesson_pair(source, output):
+    if not output.is_symlink() and output.exists() and output.samefile(source):
+        raise ReviewError(["input and output must be different files"])
+    check_output(output, "lesson")
+    # The index associates sibling HTML (including custom names) with this data.
+    if output.suffix.lower() == ".html":
+        sibling = output.with_name("review_data.json")
+        if sibling.exists() and not sibling.samefile(source):
+            raise ReviewError([f"{output}: this directory belongs to another review_data.json"])
 
 
 def build_index(reviews_dir, course_name, output, *, strict=False, skipped=None, no_cdn=False):
     if not reviews_dir.is_dir():
         raise ReviewError([f"{reviews_dir}: reviews directory does not exist"])
-    if output.name.lower() in {"review.html", "review_data.json"}:
-        raise ReviewError([f"{output}: reserved lecture filename; use index.html for the course index"])
-    if output.is_symlink() or (output.exists() and not (output.is_file() and is_course_index(output))):
-        raise ReviewError([f"{output}: refusing to overwrite a file other than a generated course index"])
+    check_output(output, "index")
     destination = output.resolve()
     lectures = []
     missing = []
@@ -1353,6 +1403,11 @@ def write_document(output, document):
         ) as handle:
             temporary = Path(handle.name)
             handle.write(document)
+        kind = generated_page_kind(temporary, verify=True)
+        if kind is None:
+            raise ReviewError(["unrecognized review page"])
+        # A page may have been created or edited while rendering.
+        check_output(output, kind)
         temporary.replace(output)
     finally:
         if temporary is not None:
@@ -1388,7 +1443,9 @@ def main(argv=None):
 
     build = commands.add_parser("build", help="validate JSON and compile a lecture review")
     build.add_argument("--input", required=True, type=Path)
-    build.add_argument("--output", required=True, type=Path)
+    build.add_argument(
+        "--output", required=True, type=Path, help="new HTML path or an unchanged generated lecture",
+    )
 
     validate = commands.add_parser("validate", help="check a review JSON file")
     validate.add_argument("--input", required=True, type=Path)
@@ -1427,9 +1484,9 @@ def main(argv=None):
             data = load_review(args.input)
             result["stats"] = item_counts(data)
             if args.command == "build":
-                if args.input.resolve() == args.output.resolve():
-                    raise ReviewError(["input and output must be different files"])
-                write_document(args.output, render_lesson_html(data, no_cdn=args.no_cdn))
+                check_lesson_pair(args.input, args.output)
+                document = render_lesson_html(data, no_cdn=args.no_cdn)
+                write_document(args.output, document)
             else:
                 result["input"] = str(args.input)
         if hasattr(args, "output"):
