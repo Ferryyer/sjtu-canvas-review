@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -279,6 +280,111 @@ class ReviewCliTests(unittest.TestCase):
     def write_fixture(self, path, data):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+    def test_utf8_bom_and_crlf_produce_identical_lesson_and_index(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "第一讲 📘" / "review_data.json"
+            data = sample_review()
+            data["meta"]["lecture_title"] = "字符 𠀀 与 📘"
+            self.write_fixture(source, data)
+            page = source.with_name("review.html")
+            index = root / "index.html"
+
+            def compile_pages():
+                self.assert_success(self.run_cli("validate", "--input", source))
+                self.assert_success(self.run_cli("build", "--input", source, "--output", page))
+                self.assert_success(self.run_index(root, index))
+                return page.read_bytes(), index.read_bytes()
+
+            expected = compile_pages()
+            for document in expected:
+                self.assertTrue(document.startswith(b"<!doctype html>\n"))
+                self.assertIn(data["meta"]["lecture_title"].encode(), document)
+            for escaped in (True, False):
+                with self.subTest(escaped=escaped):
+                    text = json.dumps(data, indent=2, ensure_ascii=escaped).replace("\n", "\r\n")
+                    source.write_bytes(text.encode("utf-8-sig"))
+                    self.assertEqual(compile_pages(), expected)
+                    self.assertEqual(source.read_bytes(), text.encode("utf-8-sig"))
+
+    def test_non_utf8_console_reports_the_exact_unicode_path_as_json(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "数学 📝" / "review_data.json"
+            self.write_fixture(source, sample_review())
+            for encoding in ("ascii", "cp1252", "gbk", "utf-8"):
+                with self.subTest(encoding=encoding), patch.dict(os.environ, PYTHONIOENCODING=encoding):
+                    page = source.with_name(f"讲义 {encoding} 📝.html")
+                    built = self.run_cli("build", "--input", source, "--output", page)
+                    self.assertEqual(self.assert_success(built)["output"], str(page))
+                    self.assertTrue(page.is_file())
+                    self.assertIn("波动方程的初值问题", page.read_text(encoding="utf-8"))
+                    if encoding == "utf-8":
+                        self.assertIn("数学 📝", built.stdout)
+                    else:
+                        self.assertTrue(built.stdout.isascii())
+                    error = self.run_cli("build", "--input", source, "--output", source.with_name("📘.json"))
+                    self.assertEqual(error.returncode, 1)
+                    self.assertIn("📘.json", json.loads(error.stderr)["errors"][0])
+
+    def test_invalid_source_encodings_and_json_name_the_file_and_preserve_pages(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "lecture" / "review_data.json"
+            self.write_fixture(source, sample_review())
+            page, index = source.with_name("review.html"), root / "index.html"
+            build = ("build", "--input", source, "--output", page)
+            self.assert_success(self.run_cli(*build))
+            self.assert_success(self.run_index(root, index))
+            original = page.read_bytes(), index.read_bytes()
+            for invalid, hint in (
+                ("private-marker".encode("utf-16"), "UTF-8"),
+                (b"private-marker\xff", "UTF-8"),
+                (b'{\n"private-marker": }', "line 2"),
+            ):
+                source.write_bytes(invalid)
+                for result in (self.run_cli(*build), self.run_index(root, index)):
+                    with self.subTest(hint=hint):
+                        self.assertEqual(result.returncode, 1)
+                        message = json.loads(result.stderr)["errors"][0]
+                        self.assertIn(str(source), message)
+                        self.assertIn(hint, message)
+                        self.assertNotIn("private-marker", message)
+                        self.assertEqual((page.read_bytes(), index.read_bytes()), original)
+
+    def test_unpaired_surrogates_are_rejected_at_the_field_during_validation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source, page = root / "review_data.json", root / "review.html"
+            data = sample_review()
+            for unpaired in ("\ud800", "\udfff"):
+                data["meta"]["lecture_title"] = "title " + unpaired
+                source.write_bytes(json.dumps(data).encode("ascii"))
+                for result in (
+                    self.run_cli("validate", "--input", source),
+                    self.run_cli("build", "--input", source, "--output", page),
+                ):
+                    self.assertEqual(result.returncode, 1)
+                    message = json.loads(result.stderr)["errors"][0]
+                    self.assertIn("$.meta.lecture_title", message)
+                    self.assertIn("surrogate", message)
+                    self.assertFalse(page.exists())
+
+    def test_unpaired_surrogate_in_a_field_name_reports_the_parent(self):
+        data = sample_review()
+        data["meta"]["bad\ud800"] = "example"
+        self.assertIn("$.meta: unpaired Unicode surrogate in a field name", review.validate_review_data(data))
+
+    @unittest.skipUnless(os.name == "posix", "surrogateescaped byte filenames are POSIX-specific")
+    def test_non_utf8_filename_is_escaped_in_the_json_status(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / os.fsdecode(b"test-\xff.json")
+            self.write_fixture(source, sample_review())
+            with patch.dict(os.environ, PYTHONIOENCODING="utf-8:surrogateescape"):
+                result = self.run_cli("validate", "--input", source)
+            returned = self.assert_success(result)["input"]
+            self.assertEqual(os.fsencode(returned), os.fsencode(source))
 
     def test_root_shim_help_and_validate(self):
         help_result = self.run_cli("--help", script=SHIM)

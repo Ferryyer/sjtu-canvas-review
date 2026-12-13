@@ -37,6 +37,12 @@ uv run review-html build-index --reviews-dir review-demo --course-name "数据�
 
 示例默认关闭外部资源。自己的讲义和总览需分别指定 `--no-cdn` 才会省略 KaTeX 网络请求并保留公式源码。只重建总览不会修改已有讲义。编译器不读取校园登录配置。
 
+### 文件与终端编码
+
+讲义数据使用 UTF-8，可以带一个开头的 BOM。编译器接受 LF 和 CRLF，生成的 HTML 统一用 UTF-8、无 BOM、LF 换行。校验和编译会报告无法解码的文件，JSON 语法错误会附行列位置，未配对的 Unicode 代理项会标明所在字段。
+
+在传统 Windows 代码页或 ASCII 流中，命令会把非 ASCII 字符转成 JSON 转义。脚本应解析返回的 JSON 获取原始路径。成功结果写入标准输出，处理失败的状态写入标准错误并返回 1。
+
 ### 重建与冲突处理
 
 - 每讲使用独立目录。目录中有 `review_data.json` 时，使用它作为 `build` 的输入。`build-index` 会把同目录的讲义 HTML 与这份数据配对，包括自定义文件名。
