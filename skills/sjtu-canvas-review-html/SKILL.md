@@ -8,6 +8,8 @@ description: >-
 
 # SJTU Canvas 课程复习网页
 
+如用户只想试用，在新目录生成两讲六题的虚构课程。运行 `python3 "<skill_dir>/scripts/build_review_html.py" demo --output-dir review-demo`，打开 `review-demo/index.html`。示例无需校园账号和网络，不能作为真实课程证据。自己的课程也可分别在 `build` 和 `build-index` 加上 `--no-cdn`，省略外部资源并显示 LaTeX 源码。
+
 1. **核验并对齐双源证据。** 检查工作区的 `study_note.md`、`transcript.txt` 与 `materials/*.pdf`。如果最新字幕实际讲解的是另一份本地课件，按正文关键词定位对应课件和 PDF 页码。缺少课件或字幕时，在受影响的条目中写明证据缺口。页码 `Page` 和时间戳 `[MM:SS]` 均需核实。
 2. **提炼三类复习内容。** 先读 [Schema 与教学规范](references/schema-and-pedagogy.md)，再写 `review_data.json`。
    - **有用重点（`knowledge_points`）** 先用一句话解释要解决的问题，再给精确定义、核心公式和推导骨架。可用 `flow_steps` 展示推导流程。标记 `must_know`、`high_freq` 或 `familiar`，附核实的页码和时间戳。

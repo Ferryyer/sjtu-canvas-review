@@ -6,6 +6,7 @@ import html
 import json
 import os
 import re
+import shutil
 import sys
 import tempfile
 from html.parser import HTMLParser
@@ -438,6 +439,7 @@ th { background: #F2F0EB; }
 .quiz-actions { margin-top: .7rem; }
 .katex-display { max-width: 100%; overflow-x: auto; overflow-y: hidden; padding: .14rem 0; }
 .notice { max-width: 1200px; margin: .75rem auto; padding: .65rem 1rem; background: #F9EBD4; color: var(--navy); }
+.notice.source-mode { background: #EAF4F0; }
 #hl-toolbar {
   position: fixed;
   z-index: 4;
@@ -898,14 +900,14 @@ document.addEventListener("DOMContentLoaded", () => {
 INDEX_SCRIPT = 'document.addEventListener("DOMContentLoaded", renderReviewMath);'
 
 
-def page(title, body, script):
+def page(title, body, script, *, no_cdn=False):
     return f"""<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{html.escape(title)}</title>
-{KATEX_ASSETS}
+{"" if no_cdn else KATEX_ASSETS}
 <style>{PAGE_STYLES}</style>
 </head>
 <body>
@@ -920,6 +922,10 @@ def page(title, body, script):
 FALLBACK = (
     '<p id="math-fallback" class="notice" role="status" hidden>'
     'KaTeX 加载失败，页面保留 LaTeX 源式。</p>'
+)
+SOURCE_MODE = (
+    '<p id="math-fallback" class="notice source-mode" role="status" hidden>'
+    '本地阅读模式 · 公式显示源码</p>'
 )
 CONTROLS = """
 <div class="toolbar" role="region" aria-label="复习控制">
@@ -1133,7 +1139,7 @@ def render_quiz(item, index):
 """
 
 
-def render_lesson_html(data: dict) -> str:
+def render_lesson_html(data: dict, *, no_cdn=False) -> str:
     meta = data["meta"]
     total_mastery = len(data["knowledge_points"]) + len(data["worked_examples"])
     contents = {
@@ -1164,7 +1170,7 @@ def render_lesson_html(data: dict) -> str:
   </div>
 </header>
 {CONTROLS}
-{FALLBACK}
+{SOURCE_MODE if no_cdn else FALLBACK}
 <div class="layout">
   <nav id="review-toc" class="sidebar" aria-label="本讲目录">{navigation}</nav>
   <main class="paper">
@@ -1174,7 +1180,7 @@ def render_lesson_html(data: dict) -> str:
 </div>
 {HIGHLIGHT_CONTROLS}
 """
-    return page(meta["lecture_title"], body, LESSON_SCRIPT)
+    return page(meta["lecture_title"], body, LESSON_SCRIPT, no_cdn=no_cdn)
 
 
 class DocumentStructure(HTMLParser):
@@ -1270,7 +1276,7 @@ def is_course_index(path):
         )
 
 
-def build_index(reviews_dir, course_name, output, *, strict=False, skipped=None):
+def build_index(reviews_dir, course_name, output, *, strict=False, skipped=None, no_cdn=False):
     if not reviews_dir.is_dir():
         raise ReviewError([f"{reviews_dir}: reviews directory does not exist"])
     if output.name.lower() in {"review.html", "review_data.json"}:
@@ -1325,13 +1331,13 @@ def build_index(reviews_dir, course_name, output, *, strict=False, skipped=None)
   <p class="eyebrow">课程复习</p>
   <h1>{format_rich_text(course_name)}</h1>
 </header>
-{FALLBACK}
+{SOURCE_MODE if no_cdn else FALLBACK}
 {INDEX_MAIN}
   <h2>讲次 · {len(lectures)}</h2>
   {"".join(cards)}
 </main>
 """
-    return page(f"{course_name} · 课程复习", body, INDEX_SCRIPT), len(lectures)
+    return page(f"{course_name} · 课程复习", body, INDEX_SCRIPT, no_cdn=no_cdn), len(lectures)
 
 
 def write_document(output, document):
@@ -1353,6 +1359,29 @@ def write_document(output, document):
             temporary.unlink(missing_ok=True)
 
 
+EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
+
+
+def build_demo(destination):
+    """Prepare both synthetic lessons and their index before creating a fresh directory."""
+    if destination.exists() or destination.is_symlink():
+        raise ReviewError([f"{destination}: choose a new directory to keep existing work intact"])
+    sources = [EXAMPLES / name for name in ("01-weighted-mean.json", "02-median.json")]
+    lessons = [(source, load_review(source)) for source in sources]
+    course = lessons[0][1]["meta"]["course_name"]
+    with tempfile.TemporaryDirectory(prefix="review-demo-") as temporary:
+        root = Path(temporary)
+        for source, data in lessons:
+            lesson = root / source.stem
+            write_document(lesson / "review.html", render_lesson_html(data, no_cdn=True))
+            shutil.copyfile(source, lesson / "review_data.json")
+        index = root / "index.html"
+        document, count = build_index(root, course, index, strict=True, no_cdn=True)
+        write_document(index, document)
+        shutil.copytree(root, destination)
+    return {"lectures": count, "quiz": sum(len(data["quiz"]) for _, data in lessons)}
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -1371,14 +1400,25 @@ def main(argv=None):
     index.add_argument(
         "--strict", action="store_true", help="fail if any review_data.json has no lecture HTML",
     )
+    for command in (build, index):
+        command.add_argument(
+            "--no-cdn", action="store_true", help="omit remote KaTeX assets and display formula source",
+        )
+
+    demo = commands.add_parser("demo", help="create an offline sample course with two editable lessons")
+    demo.add_argument("--output-dir", type=Path, required=True, help="new directory for the sample course")
 
     args = parser.parse_args(argv)
     try:
         result = {"status": "success"}
-        if args.command == "build-index":
+        if args.command == "demo":
+            result["stats"] = build_demo(args.output_dir)
+            result["output"] = str(args.output_dir / "index.html")
+        elif args.command == "build-index":
             skipped = []
             document, lecture_count = build_index(
                 args.reviews_dir, args.course_name, args.output, strict=args.strict, skipped=skipped,
+                no_cdn=args.no_cdn,
             )
             write_document(args.output, document)
             result["stats"] = {"lectures": lecture_count}
@@ -1389,7 +1429,7 @@ def main(argv=None):
             if args.command == "build":
                 if args.input.resolve() == args.output.resolve():
                     raise ReviewError(["input and output must be different files"])
-                write_document(args.output, render_lesson_html(data))
+                write_document(args.output, render_lesson_html(data, no_cdn=args.no_cdn))
             else:
                 result["input"] = str(args.input)
         if hasattr(args, "output"):

@@ -37,3 +37,20 @@ jobs:
 
       - name: Run standalone HTML compiler tests
         run: python3 -m unittest discover -s tests -p "test_build_review_html.py" -v
+
+      - name: Exercise the installed wheel outside the checkout
+        run: |
+          uv build --out-dir "$RUNNER_TEMP/dist"
+          py="$(command -v python3)"
+          uv venv --python "$py" "$RUNNER_TEMP/compiler"
+          uv pip install --python "$RUNNER_TEMP/compiler/bin/python" --no-deps "$RUNNER_TEMP"/dist/*.whl
+          export UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/full"
+          uv sync --python "$py" --locked --no-dev --no-install-project
+          uv pip install --python "$RUNNER_TEMP/full/bin/python" --no-deps "$RUNNER_TEMP"/dist/*.whl
+          cd "$RUNNER_TEMP"
+          compiler/bin/review-html demo --output-dir sample
+          test -f sample/index.html
+          full/bin/review-html validate --input sample/01-weighted-mean/review_data.json
+          full/bin/main --help
+          full/bin/sjtu-canvas --help
+          uv pip check --python full/bin/python

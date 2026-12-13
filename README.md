@@ -6,10 +6,28 @@ Fetch SJTU Canvas courseware and timestamped classroom video subtitles, then tur
 
 面向上海交通大学学生的课程复习技能。获取 Canvas 课件、作业信息和带时间戳的课堂字幕，整理为 Markdown 笔记或可交互的 HTML 复习页。
 
+## Try it offline / 离线体验
+
+From a checkout, run this with Python 3.12+. No student account, packages or network connection are needed for the demo. Choose a new directory so existing notes stay untouched.
+
+在仓库根目录运行下面的命令。打开 `review-demo/index.html`，选择一讲，试试遮住例题步骤、勾选掌握进度和答题。两讲共六题，数据均为虚构。再次体验时请换一个新目录。
+
+```bash
+python3 skills/sjtu-canvas-review-html/scripts/build_review_html.py demo --output-dir review-demo
+```
+
+```json
+{"status": "success", "stats": {"lectures": 2, "quiz": 6}, "output": "review-demo/index.html"}
+```
+
+Open `review-demo/index.html` in a browser. Edit a copy of the [weighted mean](skills/sjtu-canvas-review-html/examples/01-weighted-mean.json) or [median](skills/sjtu-canvas-review-html/examples/02-median.json) example to start a lesson. With the CLI installed, the shorter command is `review-html demo --output-dir review-demo`.
+
+![The first practice question with instant feedback / 加权平均数练习与即时反馈](docs/review-demo.png)
+
 ## Capabilities
 
 - **Canvas and classroom video.** The [`sjtu-canvas-review` skill](skills/sjtu-canvas-review/SKILL.md) browses courses, courseware, and assignments on `oc.sjtu.edu.cn`. The video client supports the 2026 `jy-lti-adapter` and `jy-application-resourcemanage` JWT flow for classroom video listings and timestamped subtitles, with fallback for legacy `jy-application-canvas-sjtu` launches.
-- **Interactive HTML review.** The [`sjtu-canvas-review-html` sub-skill](skills/sjtu-canvas-review-html/SKILL.md) uses a zero-dependency Python compiler to build single-file lecture pages and multi-lecture course hubs. Lecture pages use KaTeX 0.16.9 for math rendering and load the rendering assets from a CDN.
+- **Interactive HTML review.** The [`sjtu-canvas-review-html` sub-skill](skills/sjtu-canvas-review-html/SKILL.md) uses a zero-dependency Python compiler to build single-file lecture pages and multi-lecture course hubs. Pages load KaTeX 0.16.9 from a CDN by default. Add `--no-cdn` to both `build` and `build-index` for pages that keep LaTeX source and request no external assets.
   - Five review filters and categorized teacher callouts for recommended methods, hidden conditions, exam guidance, and classroom corrections.
   - Collapsible worked examples with “why” annotations, method comparison tables, and common pitfalls.
   - Browser-local mastery tracking and a three-color text highlighter, instant grading for multiple-choice quizzes, and print-to-PDF support.
@@ -31,7 +49,7 @@ cd sjtu-canvas-review
 uv sync
 ```
 
-Copy `.env.example` to a local `.env` and set your Canvas `TOKEN`. Set `OC_COOKIE` for classroom video and subtitles. The optional `BASE_URL` defaults to SJTU Canvas. See the [credentials guide](docs/credentials.md).
+Only for Canvas access, copy `.env.example` to a local `.env` and set your Canvas `TOKEN`. Set `OC_COOKIE` for classroom video and subtitles. The optional `BASE_URL` defaults to SJTU Canvas. See the [credentials guide](docs/credentials.md).
 
 ## Example prompts
 

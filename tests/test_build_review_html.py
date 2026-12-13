@@ -5,6 +5,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "skills" / "sjtu-canvas-review-html" / "scripts" / "build_review_html.py"
@@ -289,6 +290,67 @@ class ReviewCliTests(unittest.TestCase):
             self.write_fixture(fixture, sample_review())
             checked = self.assert_success(self.run_cli("validate", "--input", fixture, script=SHIM))
             self.assertEqual(checked["stats"]["quiz"], 2)
+
+    def test_demo_creates_offline_course_and_editable_sources(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "体验课 #1"
+            result = self.assert_success(self.run_cli("demo", "--output-dir", root, script=SHIM))
+            self.assertEqual(result["stats"], {"lectures": 2, "quiz": 6})
+            self.assertEqual(result["output"], str(root / "index.html"))
+            index = (root / "index.html").read_text(encoding="utf-8")
+            sources = sorted(root.glob("*/review_data.json"))
+            self.assertEqual(len(sources), 2)
+            for path in sources:
+                data = review.load_review(path)
+                self.assertEqual(len(data["quiz"]), 3)
+                self.assertEqual({item["type"] for item in data["quiz"]}, {"choice", "free_response"})
+                html_path = path.with_name("review.html")
+                self.assertIn(f'href="{html_path.relative_to(root).as_posix()}"', index)
+                self.assertIn(data["meta"]["lecture_title"], index)
+                self.assertEqual(html_path.read_text(encoding="utf-8"), review.render_lesson_html(data, no_cdn=True))
+            self.assertEqual(len(list(root.rglob("*.html"))), 3)
+            for path in root.rglob("*.html"):
+                page = path.read_text(encoding="utf-8")
+                self.assertNotIn("https://", page)
+                self.assertNotIn("http://", page)
+                self.assertIn("本地阅读模式", page)
+                self.assertFalse(review.validate_html_output(page))
+
+    def test_demo_refuses_existing_directories_and_preserves_edits(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.assertEqual(self.run_cli("demo", "--output-dir", root).returncode, 1)
+            self.assertEqual(list(root.iterdir()), [])
+            destination = root / "edited"
+            self.assert_success(self.run_cli("demo", "--output-dir", destination))
+            source = next(destination.glob("*/review_data.json"))
+            source.write_text("student edits", encoding="utf-8")
+            second = self.run_cli("demo", "--output-dir", destination)
+            self.assertEqual(second.returncode, 1)
+            self.assertIn("new directory", json.loads(second.stderr)["errors"][0])
+            self.assertEqual(source.read_text(encoding="utf-8"), "student edits")
+
+    def test_missing_example_does_not_publish_a_half_built_course(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.write_fixture(root / "01-weighted-mean.json", sample_review())
+            with patch.object(review, "EXAMPLES", root), self.assertRaises(FileNotFoundError):
+                review.build_demo(root / "demo")
+            self.assertFalse((root / "demo").exists())
+
+    def test_no_cdn_is_available_for_custom_lessons_and_indexes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "one" / "review_data.json"
+            self.write_fixture(source, sample_review())
+            lesson = source.with_name("review.html")
+            self.assert_success(self.run_cli("build", "--input", source, "--output", lesson, "--no-cdn"))
+            self.assert_success(self.run_index(root, root / "index.html", "--strict", "--no-cdn"))
+            self.assertIn(r"\frac", lesson.read_text(encoding="utf-8"))
+            for page in (lesson, root / "index.html"):
+                self.assertNotIn("cdn.jsdelivr.net", page.read_text(encoding="utf-8"))
+            self.assert_success(self.run_cli("build", "--input", source, "--output", lesson))
+            self.assertIn("cdn.jsdelivr.net", lesson.read_text(encoding="utf-8"))
 
     def test_cli_build_validate_and_course_index(self):
         with tempfile.TemporaryDirectory() as tmp:

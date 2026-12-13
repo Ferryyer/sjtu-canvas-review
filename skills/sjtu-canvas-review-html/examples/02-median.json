@@ -1,0 +1,95 @@
+{
+  "meta": {
+    "course_name": "数据里的直觉 · 体验课",
+    "course_code": "DEMO",
+    "teacher": "虚构课堂",
+    "lecture_title": "02 · 一次很长的等待",
+    "date": "2026-01-12",
+    "slide_source": "自编示例，无课件",
+    "video_source": "无课堂视频",
+    "one_line_takeaway": "中位数由排序后居中的位置决定，均值取决于每个数的大小。"
+  },
+  "overview": {
+    "exam_focus_summary": "五次排队中有一次特别慢。如果想知道通常要等多久，可以把均值和中位数放在一起看。",
+    "roadmap_steps": [
+      {"label": "排序", "detail": "把等待分钟数从小到大排列。"},
+      {"label": "找中间", "detail": "区分样本数是奇数还是偶数。"},
+      {"label": "做比较", "detail": "只改变最大值，观察两种统计量。"}
+    ]
+  },
+  "teacher_callouts": [
+    {
+      "id": "sort",
+      "category": "recommended_method",
+      "title": "先排好序，再圈出中间位置",
+      "detail": "奇数个数圈一个，偶数个数圈两个。",
+      "quote_or_context": "记录的先后顺序不能代替数值的大小顺序。",
+      "source": "虚构课堂 · 排序"
+    }
+  ],
+  "knowledge_points": [
+    {
+      "id": "median",
+      "title": "样本中位数",
+      "priority": "must_know",
+      "source": "自编定义 · 数值型数据",
+      "intuition": "从排序后的两端各划去一个数，直到只剩一个或两个。",
+      "definition_or_formula": "奇数个样本取中间值，偶数个样本取中间两个数的算术平均值。",
+      "derivation_notes": ["重复的观测仍分别占据位置。", "只扩大已位于中间位置之外的最大值，中位数不变。"],
+      "takeaway": "中位数和均值可以相差很大，选择时先明确想描述什么。"
+    }
+  ],
+  "worked_examples": [
+    {
+      "id": "queue",
+      "title": "五次排队，哪一次代表中间水平？",
+      "difficulty": "基础",
+      "source": "自编数据 · 排队时间",
+      "problem": "五次等待时间依次是 6、4、30、5、5 分钟。分别算出中位数和均值。",
+      "strategy": "中位数按位置求，均值按总时间求。",
+      "steps": [
+        {"title": "把数据排好", "content": "4、5、**5**、6、30。", "why": "有五次观测，排序后的第三个数是中位数，等于 5 分钟。"},
+        {"title": "求平均值", "content": "(4 + 5 + 5 + 6 + 30) ÷ 5 = **10 分钟**。", "why": "每次等待都计入总时间，30 分钟使平均值上升。"},
+        {"title": "替换一次观测", "content": "把 30 改为 60，中位数仍为 5，平均值升至 16 分钟。", "why": "中间位置没变，总时间多了 30 分钟，平均每次多 6 分钟。"}
+      ],
+      "pitfalls": ["不能仅因某次等待时间长就删掉这次观测。"]
+    }
+  ],
+  "pitfalls": [
+    {
+      "id": "duplicates",
+      "title": "误删重复值",
+      "wrong": "两次都等了 5 分钟，排序前只保留一个 5。",
+      "right": "两次等待属于两次观测，应当保留两个 5。只有确认重复录入时才纠正数据。",
+      "source": "自编提醒 · 观测次数"
+    }
+  ],
+  "quiz": [
+    {
+      "id": "middle",
+      "type": "choice",
+      "question": "五个等待时间为 6、4、30、5、5 分钟，中位数是多少？",
+      "options": ["30 分钟", "10 分钟", "5 分钟"],
+      "answer_index": 2,
+      "explanation": "重新排序后第三个数是 5。",
+      "source": "自编练习 · 例题回顾"
+    },
+    {
+      "id": "even",
+      "type": "choice",
+      "question": "四个数 2、4、8、20 的中位数是多少？",
+      "options": ["4", "6", "8"],
+      "answer_index": 1,
+      "explanation": "中间两个数是 4 和 8，平均后得到 6。",
+      "source": "自编练习 · 偶数样本"
+    },
+    {
+      "id": "replace",
+      "type": "free_response",
+      "question": "例题中的 30 分钟若改为 45 分钟，均值和中位数各变化多少？",
+      "hint": "记录数没变，总时间增加 15 分钟。",
+      "answer": "均值增加 15 ÷ 5 = 3 分钟，变成 13 分钟。中位数仍为 5 分钟，变化量为 0。",
+      "source": "自编练习 · 改变最大值"
+    }
+  ]
+}
