@@ -80,6 +80,10 @@ uv run review-html build-index --reviews-dir "<course-workspace>/reviews" --cour
 
 课程总览默认在 `skipped` 中列出缺少 HTML 的讲次。交付前加 `--strict`，发现缺页时会报错并保留旧总览。请使用新路径或已有的编译器总览文件，保留 `review.html` 和 `review_data.json` 给单讲使用。
 
+Edit the JSON to update a lesson. Rebuild into the matching page or choose a fresh path. The compiler checks for edits to newly generated HTML before replacing it. Back up hand-edited pages from v1.1.0 and earlier before the first rebuild. Those pages have no checksum.
+
+请编辑 JSON 后重新生成页面。新版会检查生成后曾被修改的 HTML。v1.1.0 及更早的页面没有校验值，首次重建前请备份手工修改过的旧页面。[重建与冲突处理](docs/cli.md#重建与冲突处理)
+
 To run the HTML sub-skill by itself, use `python3 "<skill_dir>/scripts/build_review_html.py" --help`. See the [review JSON schema and writing guide](skills/sjtu-canvas-review-html/references/schema-and-pedagogy.md).
 
 ## Tests

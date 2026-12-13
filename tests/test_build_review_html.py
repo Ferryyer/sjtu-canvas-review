@@ -109,7 +109,7 @@ class ReviewValidationTests(unittest.TestCase):
         document = review.render_lesson_html(data)
         self.assertEqual(review.validate_html_output(document), [])
         for token in (
-            '<html lang="zh-CN">', 'katex@0.16.9/dist/katex.min.js',
+            '<html lang="zh-CN" data-review-html="lesson">', 'katex@0.16.9/dist/katex.min.js',
             '<main class="paper">', '<details class="step-item" open>',
             'data-answer-index="1"', 'data-mastery="knowledge:kp-1"',
             'id="hl-toolbar"', 'id="mastery-progress"',
@@ -393,6 +393,112 @@ class ReviewCliTests(unittest.TestCase):
         return self.run_cli(
             "build-index", "--reviews-dir", root, "--course-name", "数学", "--output", output, *extra,
         )
+
+    def test_build_preserves_other_lecture_data_indexes_and_unrelated_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.assert_success(self.run_cli("demo", "--output-dir", root / "course"))
+            source = root / "course" / "01-weighted-mean" / "review_data.json"
+            other = root / "course" / "02-median"
+            notes = root / "notes.html"
+            notes.write_text('<!doctype html>\n<html lang="zh-CN">\n<main class="paper">\n</main>\n</html>')
+            binary = root / "notes.bin"
+            binary.write_bytes(b"\xff\x00")
+            targets = [
+                source, other / "review_data.json", other / "review.html", root / "course" / "index.html",
+                other / "custom.html", notes, binary, root / "new" / "REVIEW_DATA.JSON", root / "course" / "draft.json",
+            ]
+            for target in targets:
+                with self.subTest(target=target):
+                    original = target.read_bytes() if target.exists() else None
+                    result = self.run_cli("build", "--input", source, "--output", target)
+                    self.assertEqual(result.returncode, 1, result.stdout)
+                    self.assertEqual(json.loads(result.stderr)["status"], "error")
+                    self.assertEqual(target.read_bytes() if target.exists() else None, original)
+            self.assertFalse((root / "new").exists())
+            self.assert_success(self.run_cli("build", "--input", source, "--output", source.with_name("extra.html")))
+
+    def test_build_rechecks_the_destination_after_rendering(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source, output = root / "review_data.json", root / "review.html"
+            self.write_fixture(source, sample_review())
+            render = review.render_lesson_html
+
+            def save_during_render(*args, **kwargs):
+                output.write_bytes(b"new notes")
+                return render(*args, **kwargs)
+
+            with patch.object(review, "render_lesson_html", save_during_render), patch("sys.stderr"):
+                self.assertEqual(review.main(["build", "--input", str(source), "--output", str(output)]), 1)
+            self.assertEqual(output.read_bytes(), b"new notes")
+            self.assertEqual(set(root.iterdir()), {source, output})
+
+    def test_build_leaves_working_and_broken_symlinks_in_place(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source, target = root / "review_data.json", root / "page.html"
+            self.write_fixture(source, sample_review())
+            self.assert_success(self.run_cli("build", "--input", source, "--output", target))
+            original = target.read_bytes()
+            for i, path in enumerate((target, root / "missing", root / "self.html")):
+                alias = root / ("self.html" if i == 2 else f"link{i}.html")
+                try:
+                    alias.symlink_to(path)
+                except OSError as error:
+                    self.skipTest(f"symlinks unavailable: {error}")
+                result = self.run_cli("build", "--input", source, "--output", alias)
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(json.loads(result.stderr)["status"], "error")
+                self.assertTrue(alias.is_symlink())
+                self.assertEqual(target.read_bytes(), original)
+            self.assertFalse((root / "missing").exists())
+
+    def test_rebuild_preserves_edits_to_generated_lessons_and_indexes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "week" / "review_data.json"
+            self.write_fixture(source, sample_review())
+            lecture, index = source.with_name("week.html"), root / "contents.html"
+            build = ("build", "--input", source, "--output", lecture)
+            self.assert_success(self.run_cli(*build))
+            self.assert_success(self.run_index(root, index))
+            for target, command in (
+                (lecture, lambda: self.run_cli(*build)),
+                (index, lambda: self.run_index(root, index)),
+            ):
+                original = target.read_bytes()
+                for edited in (original + b"\n<!-- Notes -->", original.replace(b"<title>", b"<title>Extra ")):
+                    with self.subTest(file=target.name, size=len(edited)):
+                        target.write_bytes(edited)
+                        result = command()
+                        self.assertEqual(result.returncode, 1)
+                        self.assertIn("edited", result.stderr)
+                        self.assertEqual(target.read_bytes(), edited)
+                target.write_bytes(original)
+                self.assert_success(command())
+                self.assertEqual(target.read_bytes(), original)
+
+    def test_legacy_pages_can_be_rebuilt_once_and_then_gain_edit_detection(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "lesson" / "review_data.json"
+            self.write_fixture(source, sample_review())
+            target = source.with_name("review.html")
+            index = root / "index.html"
+            header = '<!doctype html>\r\n<html lang="zh-CN">\r\n'
+            footer = '</script>\r\n</body>\r\n</html>\r\n'
+            target.write_bytes((header + '  <main class="paper">\r\n</main>\r\n<script>\r\n'
+                                'function readStorage(key, defaultValue) {\r\n}\r\n'
+                                'function setupQuiz(main) {\r\n}\r\n' + footer).encode())
+            index.write_bytes((header + review.INDEX_MAIN + "\r\n</main>\r\n<script>\r\n"
+                               + review.INDEX_SCRIPT + footer).encode())
+            self.assert_success(self.run_cli("build", "--input", source, "--output", target))
+            self.assert_success(self.run_index(root, index))
+            self.assertTrue(review.is_course_index(index))
+            self.assertFalse(review.is_course_index(target))
+            self.assertIn("波动方程的初值问题", target.read_text(encoding="utf-8"))
+            self.assertIn("review.html", index.read_text(encoding="utf-8"))
 
     def test_index_protects_inputs_lectures_and_unrelated_files(self):
         with tempfile.TemporaryDirectory() as tmp:
