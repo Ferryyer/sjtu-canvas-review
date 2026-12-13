@@ -131,8 +131,14 @@ def math_spans(value):
     return spans, None
 
 
+SURROGATE = re.compile(r"[\ud800-\udfff]")
+
+
 def validate_math(value, path, errors):
     if isinstance(value, str):
+        if SURROGATE.search(value):
+            errors.append(f"{path}: unpaired Unicode surrogate")
+            return
         spans, problem = math_spans(value)
         if problem:
             errors.append(f"{path}: {problem}")
@@ -143,6 +149,9 @@ def validate_math(value, path, errors):
             )
     elif isinstance(value, dict):
         for key, item in value.items():
+            if SURROGATE.search(key):
+                errors.append(f"{path}: unpaired Unicode surrogate in a field name")
+                continue
             suffix = f".{key}" if key.isidentifier() else f"[{json.dumps(key, ensure_ascii=False)}]"
             validate_math(item, path + suffix, errors)
     elif isinstance(value, list):
@@ -1253,7 +1262,12 @@ def validate_html_output(html_str: str) -> list[str]:
 
 
 def load_review(path):
-    data = json.loads(path.read_text(encoding="utf-8"))
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+    except UnicodeDecodeError as exc:
+        raise ReviewError([f"{path}: expected UTF-8 JSON with an optional UTF-8 BOM"]) from exc
+    except json.JSONDecodeError as exc:
+        raise ReviewError([f"{path}: invalid JSON at line {exc.lineno}, column {exc.colno} ({exc.msg})"]) from exc
     errors = validate_review_data(data)
     if errors:
         raise ReviewError([f"{path}: {error}" for error in errors])
@@ -1437,6 +1451,16 @@ def build_demo(destination):
     return {"lectures": count, "quiz": sum(len(data["quiz"]) for _, data in lessons)}
 
 
+def print_status(value, stream):
+    # Redirected output can use a legacy Windows code page. JSON escapes preserve
+    # exact paths even on streams that would replace or reject their characters.
+    encoding = (getattr(stream, "encoding", None) or "utf-8").lower()
+    text = json.dumps(value, ensure_ascii=encoding not in {"utf-8", "utf8"})
+    if SURROGATE.search(text):  # Filesystem bytes decoded with surrogateescape.
+        text = json.dumps(value)
+    print(text, file=stream)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -1493,10 +1517,10 @@ def main(argv=None):
             result["output"] = str(args.output)
     except (ReviewError, OSError, UnicodeError, ValueError) as error:
         errors = error.errors if isinstance(error, ReviewError) else [str(error)]
-        print(json.dumps({"status": "error", "errors": errors}, ensure_ascii=False), file=sys.stderr)
+        print_status({"status": "error", "errors": errors}, sys.stderr)
         return 1
 
-    print(json.dumps(result, ensure_ascii=False))
+    print_status(result, sys.stdout)
     return 0
 
 

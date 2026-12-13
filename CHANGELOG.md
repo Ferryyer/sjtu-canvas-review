@@ -9,6 +9,7 @@ This project uses simple, human-written release notes. The format is inspired by
 ### Fixed
 
 - Lecture builds protect other lessons, indexes, JSON files, symlinks and unrelated files. Both build commands check for edits to newly generated pages before replacing them.
+- The compiler accepts UTF-8 JSON with a leading BOM, reports malformed files by path, and returns valid JSON for Unicode paths on legacy console encodings.
 
 ## [1.1.0] - 2026-12-12
 

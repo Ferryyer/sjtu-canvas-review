@@ -54,3 +54,14 @@ jobs:
           full/bin/main --help
           full/bin/sjtu-canvas --help
           uv pip check --python full/bin/python
+
+  windows-compiler:
+    name: Standalone review compiler on Windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Check paths, JSON streams and offline builds
+        run: python -IS -m unittest discover -s tests -p "test_build_review_html.py" -v

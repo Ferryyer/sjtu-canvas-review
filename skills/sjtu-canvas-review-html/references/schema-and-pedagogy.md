@@ -2,7 +2,7 @@
 
 ## review_data.json
 
-保存为 UTF-8 JSON。可直接复制以下两份虚构讲义中的任意一份作为模板。
+保存为 UTF-8 JSON。支持开头带一个 UTF-8 BOM 的文件，换行符可用 LF 或 CRLF。遇到 UTF-16 或其他编码请在编辑器中另存为 UTF-8。可直接复制以下两份虚构讲义中的任意一份作为模板。
 
 - [合并两组平均数](../examples/01-weighted-mean.json)包含全部字段、推导流程、方法对照表和两种题型。
 - [一次很长的等待](../examples/02-median.json)演示省略可选字段时的写法。
