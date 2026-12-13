@@ -7,7 +7,7 @@
     "date": "2026-01-05",
     "slide_source": "自编示例，无课件",
     "video_source": "无课堂视频",
-    "one_line_takeaway": "合并前先还原每组的总量，再除以总人数。"
+    "one_line_takeaway": "两组人数 \\(n_1\\)、\\(n_2\\) 不同时，先还原每组的总量，再除以总人数。"
   },
   "overview": {
     "exam_focus_summary": "两个读书小组的人数不同。要算**每人平均**读了几页，人数多的组应占更大比重。",
@@ -34,7 +34,7 @@
       "priority": "must_know",
       "source": "自编推导 · 从总量出发",
       "intuition": "把每组的均值想象成组里每个人都读了这么多页，总页数不变。",
-      "definition_or_formula": "合并均值 = (甲组人数 × 甲组均值 + 乙组人数 × 乙组均值) ÷ 总人数",
+      "definition_or_formula": "用 \\(\\bar{x}_1\\)、\\(\\bar{x}_2\\) 表示两组各自的均值。合并均值等于两组总量之和除以总人数。\\[\\bar{x}=\\frac{n_1\\bar{x}_1+n_2\\bar{x}_2}{n_1+n_2}\\]",
       "derivation_notes": [
         "人数已知且均值未舍入时，可以精确还原组内总量。",
         "各组互不重叠，组内总量和人数可以分别相加。"

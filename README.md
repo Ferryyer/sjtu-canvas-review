@@ -22,6 +22,14 @@ python3 skills/sjtu-canvas-review-html/scripts/build_review_html.py demo --outpu
 
 Open `review-demo/index.html` in a browser. Edit a copy of the [weighted mean](skills/sjtu-canvas-review-html/examples/01-weighted-mean.json) or [median](skills/sjtu-canvas-review-html/examples/02-median.json) example to start a lesson. With the CLI installed, the shorter command is `review-html demo --output-dir review-demo`.
 
+**Typeset formulas offline.** Pass the root of a trusted local [KaTeX package](https://katex.org/docs/browser.html) containing `LICENSE` and `dist/`. The HTML includes scripts, styles and WOFF2 fonts, so a single lesson can travel on its own. The compiler does not download KaTeX. Without this option the demo shows LaTeX source.
+
+**离线公式排版。** 已有可信的 KaTeX 包时，把下方目录换成包含 `LICENSE` 和 `dist/` 的包目录。打开 `math-demo/index.html` 查看排版后的加权平均数和中位数。单讲 HTML 可单独复制，整门课程请保留目录结构。编译器不会下载资源。[三种公式模式](docs/cli.md#公式排版)
+
+```bash
+python3 skills/sjtu-canvas-review-html/scripts/build_review_html.py demo --output-dir math-demo --katex-dir node_modules/katex
+```
+
 ![The first practice question with instant feedback / 加权平均数练习与即时反馈](docs/review-demo.png)
 
 ## Capabilities

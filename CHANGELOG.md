@@ -6,6 +6,10 @@ This project uses simple, human-written release notes. The format is inspired by
 
 ## [Unreleased]
 
+### Added
+
+- `--katex-dir` embeds a trusted local KaTeX distribution in each lesson and course index, including in `demo`. The sample course now demonstrates inline and display formulas.
+
 ### Fixed
 
 - Lecture builds protect other lessons, indexes, JSON files, symlinks and unrelated files. Both build commands check for edits to newly generated pages before replacing them.

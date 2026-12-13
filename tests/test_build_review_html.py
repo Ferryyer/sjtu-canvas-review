@@ -1,3 +1,4 @@
+import base64
 import importlib.util
 import json
 import os
@@ -457,6 +458,124 @@ class ReviewCliTests(unittest.TestCase):
                 self.assertNotIn("cdn.jsdelivr.net", page.read_text(encoding="utf-8"))
             self.assert_success(self.run_cli("build", "--input", source, "--output", lesson))
             self.assertIn("cdn.jsdelivr.net", lesson.read_text(encoding="utf-8"))
+
+    def make_katex(self, root):
+        package = root / "公式 #1" / "katex"
+        dist = package / "dist"
+        (dist / "fonts").mkdir(parents=True)
+        (dist / "contrib").mkdir()
+        (package / "LICENSE").write_text("KaTeX license notice & credits", encoding="utf-8")
+        (dist / "katex.min.js").write_bytes(b"window.katex={renderToString(){}}")
+        (dist / "contrib/auto-render.min.js").write_bytes(b"window.renderMathInElement=()=>{}")
+        (dist / "katex.min.css").write_bytes(
+            b'@font-face{font-family:KaTeX_Main;src:url("fonts/KaTeX_Main-Regular.woff2") format("woff2"),'
+            b'url(fonts/KaTeX_Main-Regular.woff) format("woff")}.katex{font-family:KaTeX_Main}'
+        )
+        font = b"wOF2" + bytes(4) + (50).to_bytes(4, "big") + bytes(38)
+        (dist / "fonts/KaTeX_Main-Regular.woff2").write_bytes(font)
+        return package
+
+    def test_local_katex_embeds_only_required_files_in_demo_and_rebuilt_pages(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            package = self.make_katex(root)
+            (package / "dist/extra.js").write_text("do-not-copy", encoding="utf-8")
+            demo = root / "moved #课程"
+            self.assert_success(self.run_cli("demo", "--output-dir", demo, "--katex-dir", package))
+            index = demo / "index.html"
+            source = demo / "01-weighted-mean/review_data.json"
+            page = source.with_name("review.html")
+            documents = {p: p.read_bytes() for p in demo.rglob("*.html")}
+            self.assertEqual(len(documents), 3)
+            self.assertEqual(len([p for p in demo.rglob("*") if p.is_file()]), 5)
+            for path, content in documents.items():
+                with self.subTest(path=path.name):
+                    self.assertTrue(review.generated_page_kind(path, verify=True))
+                    self.assertIn(b"KaTeX license notice &amp; credits", content)
+                    self.assertIn(b"data:font/woff2;base64,", content)
+                    self.assertIn(base64.b64encode((package / "dist/fonts/KaTeX_Main-Regular.woff2").read_bytes()), content)
+                    for name in ("katex.min.js", "contrib/auto-render.min.js"):
+                        self.assertIn(base64.b64encode((package / "dist" / name).read_bytes()), content)
+                    for unwanted in (b"cdn.jsdelivr.net", b"url(fonts/", b"source-mode\" role=", b"do-not-copy",
+                                     os.fsencode(package)):
+                        self.assertNotIn(unwanted, content)
+            self.assert_success(self.run_cli("build", "--input", source, "--output", page,
+                                             "--katex-dir", package / "dist"))
+            self.assertEqual(page.read_bytes(), documents[page])
+            course = json.loads(source.read_bytes())["meta"]["course_name"]
+            self.assert_success(self.run_cli("build-index", "--reviews-dir", demo, "--course-name", course,
+                                             "--output", index, "--strict", "--katex-dir", package))
+            self.assertEqual(index.read_bytes(), documents[index])
+            page.write_bytes(documents[page] + b"<!-- handwritten -->")
+            before = page.read_bytes()
+            failed = self.run_cli("build", "--input", source, "--output", page, "--katex-dir", package)
+            self.assertEqual(failed.returncode, 1)
+            self.assertEqual(page.read_bytes(), before)
+
+    def test_local_katex_rejects_incomplete_or_invalid_assets_without_writing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            package = self.make_katex(root)
+            source = root / "lesson/review_data.json"
+            page = source.with_name("review.html")
+            self.write_fixture(source, sample_review())
+            self.assert_success(self.run_cli("build", "--input", source, "--output", page, "--no-cdn"))
+            original = page.read_bytes()
+            for name, replacement in [
+                ("LICENSE", None),
+                ("LICENSE", b"unrelated"),
+                ("dist/katex.min.css", b"\xff"),
+                ("dist/katex.min.js", b"<!DOCTYPE html>error"),
+                ("dist/contrib/auto-render.min.js", None),
+                ("dist/fonts/KaTeX_Main-Regular.woff2", None),
+                ("dist/fonts/KaTeX_Main-Regular.woff2", b"wOF2bad"),
+                ("dist/katex.min.css", b'@font-face{src:url(../example.woff2)}'),
+                ("dist/katex.min.css", b'@import "https://example.org/remote.css";'),
+            ]:
+                with self.subTest(name=name, replacement=replacement):
+                    asset = package / name
+                    saved = asset.read_bytes()
+                    if replacement is None:
+                        asset.unlink()
+                    else:
+                        asset.write_bytes(replacement)
+                    result = self.run_cli("build", "--input", source, "--output", page, "--katex-dir", package)
+                    asset.write_bytes(saved)
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    self.assertEqual(json.loads(result.stderr)["status"], "error")
+                    self.assertIn("KaTeX", result.stderr)
+                    self.assertEqual(page.read_bytes(), original)
+            (package / "dist/katex.min.css").unlink()
+            failed = self.run_cli("demo", "--output-dir", root / "new", "--katex-dir", package)
+            self.assertEqual(failed.returncode, 1)
+            self.assertFalse((root / "new").exists())
+            self.assertEqual(self.run_index(root, root / "index.html", "--katex-dir", package).returncode, 1)
+            self.assertFalse((root / "index.html").exists())
+
+    def test_local_katex_does_not_follow_asset_symlinks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            package = self.make_katex(root)
+            script = package / "dist/katex.min.js"
+            other = root / "other.js"
+            script.rename(other)
+            try:
+                script.symlink_to(other)
+            except OSError:
+                self.skipTest("symlinks unavailable")
+            result = self.run_cli("demo", "--output-dir", root / "demo", "--katex-dir", package)
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertFalse((root / "demo").exists())
+
+    def test_source_and_local_katex_options_are_mutually_exclusive(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            package = self.make_katex(root)
+            result = self.run_index(root, root / "index.html", "--no-cdn", "--katex-dir", package)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("--no-cdn", result.stderr)
+            self.assertIn("--katex-dir", result.stderr)
+            self.assertFalse((root / "index.html").exists())
 
     def test_cli_build_validate_and_course_index(self):
         with tempfile.TemporaryDirectory() as tmp:
