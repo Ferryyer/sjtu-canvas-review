@@ -1,11 +1,10 @@
 import importlib.util
 import json
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
-
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "skills" / "sjtu-canvas-review-html" / "scripts" / "build_review_html.py"
@@ -147,7 +146,8 @@ class ReviewValidationTests(unittest.TestCase):
         self.assertEqual(review.validate_html_output(review.render_lesson_html(data)), [])
 
     def test_unbalanced_delimiters_have_exact_field_path(self):
-        for formula in ("$x+1", "$$x+1$", "$x $$y$$ z$"):
+        for formula in ("$x+1", "$$x+1$", "$x $$y$$ z$", "$$x $y$ z$$", r"\[x", r"\(x\]",
+                        r"$x \[y\] z$", r"midpoint \)", r"\[x$"):
             with self.subTest(formula=formula):
                 data = sample_review()
                 data["worked_examples"][0]["steps"][0]["content"] = formula
@@ -160,6 +160,35 @@ class ReviewValidationTests(unittest.TestCase):
         data["extra"] = {"non-identifier field": ["$$x"]}
         errors = review.validate_review_data(data)
         self.assertTrue(any('$.extra["non-identifier field"][0]' in error for error in errors))
+
+    def test_bracket_math_and_code_keep_their_content(self):
+        data = sample_review()
+        data["meta"]["lecture_title"] = "Code `$total` and math"
+        text = r"`$total` **结果** \(a < b\) " + "\n" + r"\[\text{**unchanged**} + \frac{x}{2}\]"
+        data["quiz"][0]["question"] = text
+        self.assertEqual(review.validate_review_data(data), [])
+        rendered = review.format_rich_text(text)
+        self.assertIn("<code>$total</code> <strong>结果</strong>", rendered)
+        self.assertIn(r"\(a &lt; b\) <br>\[\text{**unchanged**} + \frac{x}{2}\]", rendered)
+        document = review.render_lesson_html(data)
+        self.assertEqual(review.validate_html_output(document), [])
+        self.assertEqual(review.math_spans(r"literal \\( and \\[ or \$"), ([], None))
+        self.assertEqual(review.math_spans(r"$x$ and \[y\]")[0], [(0, 3), (8, 13)])
+
+    def test_newline_escape_in_math_points_to_json_without_banning_multiline_text(self):
+        data = sample_review()
+        target = data["knowledge_points"][0]
+        for source in (r'"$\nabla f$"', r'"$a \neq b$"', r'"$$x \notin S$$"', r'"\\(x \neq 0\\)"'):
+            with self.subTest(source=source):
+                target["definition_or_formula"] = json.loads(source)
+                errors = review.validate_review_data(data)
+                self.assertTrue(any("$.knowledge_points[0].definition_or_formula" in message
+                                    and "Escape LaTeX backslashes" in message for message in errors), errors)
+        for text in ("line one\neq and abla are prose", "$$a +\nb = c$$", r"$\nabla f \neq 0$",
+                     r"$$\begin{aligned} a &= b \\[4pt] c &= d \end{aligned}$$"):
+            with self.subTest(text=text):
+                target["definition_or_formula"] = text
+                self.assertEqual(review.validate_review_data(data), [])
 
     def test_decoded_control_characters_point_to_json_escaping(self):
         bad_values = (
@@ -221,7 +250,7 @@ class ReviewValidationTests(unittest.TestCase):
 
     def test_html_gate_detects_raw_math_inequalities(self):
         document = review.render_lesson_html(sample_review())
-        for bad_math in ("$x < y$", "$x<y$", "$x <b> y$", "$$a < b$$"):
+        for bad_math in ("$x < y$", "$x<y$", "$x <b> y$", "$$a < b$$", r"\(a < b\)", r"\[a < b\]"):
             with self.subTest(bad_math=bad_math):
                 broken = document.replace("</main>", bad_math + "</main>")
                 self.assertTrue(any("raw '<'" in error for error in review.validate_html_output(broken)))

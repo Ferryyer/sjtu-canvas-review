@@ -15,6 +15,7 @@ This project uses simple, human-written release notes. The format is inspired by
 
 ### Changed
 
+- The HTML compiler checks all four supported math delimiter pairs, preserves inline code with literal dollar signs, and reports common JSON newline escapes in formulas.
 - Course index generation refuses to replace lecture data, lecture pages and unrelated files.
 - Shortened the README and skill entrypoint, linking detailed instructions and correcting credential-loading and transcript-output descriptions.
 - Made the transcript output-layout test independent of operating-system path separators.
