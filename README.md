@@ -30,6 +30,10 @@ Open `review-demo/index.html` in a browser. Edit a copy of the [weighted mean](s
 python3 skills/sjtu-canvas-review-html/scripts/build_review_html.py demo --output-dir math-demo --katex-dir node_modules/katex
 ```
 
+**Print a practice copy.** Print from a lesson to include all sections and worked steps, with space for written answers. Check **附自测答案** to append a separate answer key. The HTML always contains the answers for interactive practice.
+
+**打印自测。** 单讲页默认打印完整讲义和留白自测题。勾选 **附自测答案** 后，答案与解析另起一页。分享无答案练习时，请先检查导出的 PDF。原 HTML 内含答案。[打印说明](docs/cli.md#打印练习与参考答案)
+
 ![The first practice question with instant feedback / 加权平均数练习与即时反馈](docs/review-demo.png)
 
 ## Capabilities
@@ -38,7 +42,7 @@ python3 skills/sjtu-canvas-review-html/scripts/build_review_html.py demo --outpu
 - **Interactive HTML review.** The [`sjtu-canvas-review-html` sub-skill](skills/sjtu-canvas-review-html/SKILL.md) uses a zero-dependency Python compiler to build single-file lecture pages and multi-lecture course hubs. Pages load KaTeX 0.16.9 from a CDN by default. Add `--no-cdn` to both `build` and `build-index` for pages that keep LaTeX source and request no external assets.
   - Five review filters and categorized teacher callouts for recommended methods, hidden conditions, exam guidance, and classroom corrections.
   - Collapsible worked examples with “why” annotations, method comparison tables, and common pitfalls.
-  - Browser-local mastery tracking and a three-color text highlighter, instant grading for multiple-choice quizzes, and print-to-PDF support.
+  - Browser-local mastery tracking, a three-color text highlighter, instant grading for multiple-choice quizzes, and an optional answer key when printing.
   - Validation for JSON LaTeX escapes and balanced math delimiters, plus HTML checks for raw `<` inequalities.
 
 ## Install

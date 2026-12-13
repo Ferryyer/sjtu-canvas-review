@@ -324,6 +324,9 @@ progress { inline-size: min(100%, 14rem); block-size: .8rem; accent-color: #8DD3
   border-bottom: 1px solid var(--line);
   background: var(--bg);
 }
+.print-tools { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.print-tools label { font-size: .86rem; white-space: nowrap; cursor: pointer; }
+.print-tools input { vertical-align: middle; accent-color: var(--teal); }
 .modes { display: flex; flex-wrap: wrap; gap: .3rem; }
 .toolbar [aria-pressed="true"] { background: var(--navy); border-color: var(--navy); color: var(--paper); }
 #search-input {
@@ -443,7 +446,7 @@ th { background: #F2F0EB; }
 .right { background: #EBF4EF; }
 .quiz-options { display: grid; gap: .5rem; margin-top: .7rem; }
 .quiz-options button { width: 100%; text-align: left; }
-.print-option { display: none; }
+.print-option, .answer-space, #print-answer-key { display: none; }
 .quiz-options .correct { background: #EAF4F0; border-color: var(--teal); }
 .quiz-options .incorrect { background: #FAEEEB; border-color: var(--crimson); }
 .quiz-feedback, .quiz-reveal { margin-top: .55rem; }
@@ -492,12 +495,19 @@ th { background: #F2F0EB; }
   .hero { padding: .5rem 0 1rem; }
   .hero .badge, .hero blockquote, .eyebrow { color: #000; }
   .toolbar, .sidebar, #toc-toggle, #hl-toolbar, button, .mastery-check, .mastery { display: none !important; }
+  #search-empty, #quiz-score, .quiz-feedback, .quiz-actions, .quiz-reveal { display: none !important; }
+  h2, h3, h4, #print-answer-key > p { break-after: avoid; }
   .layout { display: block; padding: 0; }
   .paper { padding: 0; }
   .box, .review-card, .step-item { break-inside: avoid; }
   .step-item::details-content { display: block; content-visibility: visible; }
   section[hidden], .review-card[hidden] { display: block !important; }
   .print-option { display: inline; }
+  .answer-space { display: grid; gap: 1.6rem; padding: 1.6rem 0; border-bottom: 1px solid var(--line); }
+  .answer-space::before, .answer-space::after { content: ""; border-bottom: 1px solid var(--line); }
+  #print-answer-key:not([hidden]) { display: block; break-before: page; }
+  #print-answer-key article + article { margin-top: 1rem; }
+  #print-answer-key article p + p { margin-top: .4rem; }
   .katex-display { overflow: visible; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -679,8 +689,13 @@ function setupNavigation(main) {
   });
   allSteps.forEach(step => step.addEventListener("toggle", updateToggles));
   document.querySelector("#print-review").addEventListener("click", () => window.print());
+  const includeAnswers = document.querySelector("#print-with-answers");
+  const answerKey = document.querySelector("#print-answer-key");
+  const syncAnswers = () => { answerKey.hidden = !includeAnswers.checked; };
+  includeAnswers.addEventListener("change", syncAnswers);
   let printState = null;
   window.addEventListener("beforeprint", () => {
+    syncAnswers();
     if (printState) return;
     printState = allSteps.map(step => step.open);
     allSteps.forEach(step => { step.open = true; });
@@ -1023,7 +1038,11 @@ CONTROLS = """
   </div>
   <input id="search-input" type="search" aria-label="搜索复习内容" placeholder="搜索复习内容">
   <button type="button" id="toggle-all-steps">折叠全部例题步骤</button>
-  <button type="button" id="print-review">打印 / 导出 PDF</button>
+  <div class="print-tools">
+    <button type="button" id="print-review">打印 / 导出 PDF</button>
+    <label><input id="print-with-answers" type="checkbox" autocomplete="off"
+      aria-controls="print-answer-key"> 附自测答案</label>
+  </div>
   <button type="button" id="toc-toggle" aria-controls="review-toc" aria-expanded="false">目录</button>
 </div>
 """
@@ -1175,8 +1194,8 @@ def render_pitfall(item):
   <h3>{format_rich_text(item["title"])}</h3>
   <div class="card-meta">{badge(item["source"], "citation")}</div>
   <div class="contrast">
-    {box("wrong", "❌ 常见误区", format_rich_text(item["wrong"]))}
-    {box("right", "✅ 正确做法", format_rich_text(item["right"]))}
+    {box("wrong", "常见误区", format_rich_text(item["wrong"]))}
+    {box("right", "正确做法", format_rich_text(item["right"]))}
   </div>
 </article>
 """
@@ -1190,11 +1209,11 @@ def render_quiz(item, index):
     )
     if item["type"] == "choice":
         options = []
-        for option in item["options"]:
+        for number, option in enumerate(item["options"], 1):
             label = format_rich_text(option)
             options.append(
                 f'<div><button type="button" aria-pressed="false">{label}</button>'
-                f'<span class="print-option" data-no-highlight>{label}</span></div>'
+                f'<span class="print-option" data-no-highlight>（{number}）{label}</span></div>'
             )
         return f"""
 <article class="review-card" aria-labelledby="{question_id}" data-answer-index="{item["answer_index"]}">
@@ -1218,9 +1237,36 @@ def render_quiz(item, index):
     return f"""
 <article class="review-card" aria-labelledby="{question_id}">
   {question}
+  <div class="answer-space" aria-hidden="true"></div>
   <div class="quiz-actions">{" ".join(button for button, _ in reveal)}</div>
   {"".join(content for _, content in reveal)}
 </article>
+"""
+
+
+def render_answer_key(quiz, title):
+    """Keep the optional printed answers outside the searchable lesson."""
+    answers = []
+    for number, item in enumerate(quiz, 1):
+        if item["type"] == "choice":
+            option = item["answer_index"]
+            label = f"选项 {option + 1}"
+            content = (
+                f'<p><strong>{format_rich_text(item["options"][option])}</strong></p>'
+                f'<p>{format_rich_text(item["explanation"])}</p>'
+            )
+        else:
+            label = "简答"
+            content = f'<p>{format_rich_text(item["answer"])}</p>'
+        answers.append(
+            f'<article class="review-card"><h3>第 {number} 题 · {label}</h3>{content}</article>'
+        )
+    return f"""
+<aside id="print-answer-key" hidden aria-labelledby="print-answers-title">
+  <h2 id="print-answers-title">自测参考答案</h2>
+  <p>{format_rich_text(title)}</p>
+  {"".join(answers)}
+</aside>
 """
 
 
@@ -1264,6 +1310,7 @@ def render_lesson_html(data: dict, *, no_cdn=False, katex_assets=KATEX_ASSETS) -
   </main>
 </div>
 {HIGHLIGHT_CONTROLS}
+{render_answer_key(data["quiz"], meta["lecture_title"])}
 """
     return page(meta["lecture_title"], body, LESSON_SCRIPT, no_cdn=no_cdn, katex_assets=katex_assets)
 
