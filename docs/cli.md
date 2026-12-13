@@ -35,7 +35,25 @@ uv run review-html build --input review-demo/01-weighted-mean/review_data.json -
 uv run review-html build-index --reviews-dir review-demo --course-name "数据里的直觉 · 体验课" --output review-demo/index.html --strict --no-cdn
 ```
 
-示例默认关闭外部资源。自己的讲义和总览需分别指定 `--no-cdn` 才会省略 KaTeX 网络请求并保留公式源码。只重建总览不会修改已有讲义。编译器不读取校园登录配置。
+### 公式排版
+
+| 用途 | 选项 | 浏览器打开页面时的行为 |
+| --- | --- | --- |
+| 离线阅读公式源码 | `demo` 默认，或在 `build` 和 `build-index` 指定 `--no-cdn` | 不请求外部资源，显示 LaTeX 源码 |
+| 离线排版公式 | 三条命令均可使用 `--katex-dir DIR` | 从生成的 HTML 读取内嵌脚本、样式及字体 |
+| 在线排版公式 | `build` 和 `build-index` 默认 | 从 jsDelivr 加载 KaTeX，失败时保留公式源码 |
+
+使用自己信任的 [KaTeX 发行包](https://katex.org/docs/browser.html)，例如已有项目中的 `node_modules/katex`。其中的脚本会在浏览器内执行。请勿将未核验的课程附件当作 KaTeX 包。编译器仅检查文件结构与部分格式，不验证发布者身份。该选项与 `--no-cdn` 互斥。
+
+```bash
+uv run review-html demo --output-dir math-demo --katex-dir node_modules/katex
+uv run review-html build --input math-demo/01-weighted-mean/review_data.json --output math-demo/01-weighted-mean/review.html --katex-dir node_modules/katex
+uv run review-html build-index --reviews-dir math-demo --course-name "数据里的直觉 · 体验课" --output math-demo/index.html --strict --katex-dir node_modules/katex
+```
+
+编译器读取包根目录的 `LICENSE`，以及 `dist/` 下的 `katex.min.js`、`contrib/auto-render.min.js`、`katex.min.css` 与样式引用的 `fonts/KaTeX_*.woff2`。也可直接指定该 `dist/` 目录，或把这些文件和许可按相同布局放在一个目录中。资源缺失时会报错并保留原有 HTML。已用 KaTeX 0.16.45 和 0.19.1 核对。
+
+每个页面都包含一份排版资源和原始许可，使用 0.19.1 的示例每页约增加 740 kB。改变总览的选项不会改写已有讲义。整门课程需要离线排版时，请给每讲和总览都加上 `--katex-dir`。将课程根目录复制到另一台设备后，直接打开 `index.html` 即可。编译器不读取校园登录配置。
 
 ### 文件与终端编码
 

@@ -2,6 +2,7 @@
 """Validate lecture evidence and compile standalone review pages."""
 
 import argparse
+import base64
 import hashlib
 import html
 import json
@@ -910,14 +911,86 @@ document.addEventListener("DOMContentLoaded", () => {
 INDEX_SCRIPT = 'document.addEventListener("DOMContentLoaded", renderReviewMath);'
 
 
-def page(title, body, script, *, no_cdn=False):
+# Only read the known minified distribution files. This is executable code,
+# so callers must supply a trusted KaTeX package, never a course attachment.
+FONT_SOURCE = re.compile(r"\bsrc\s*:\s*([^;}]+)", re.IGNORECASE)
+WOFF2_URL = re.compile(r"""url\(\s*["']?(?:\./)?fonts/(KaTeX_[A-Za-z0-9_-]+\.woff2)["']?\s*\)""")
+
+
+def local_katex_assets(directory):
+    """Return a self-contained KaTeX header shared by every page in one build."""
+    if not directory.is_dir():
+        raise ReviewError([f"KaTeX directory does not exist: {directory}"])
+    # npm ships LICENSE at the package root, next to dist.
+    root = directory.parent if directory.name == "dist" and not (directory / "LICENSE").is_file() else directory
+    dist = Path("dist") if (root / "dist").is_dir() else Path()
+
+    def read(relative):
+        asset = root
+        for name in relative.parts:
+            asset = asset / name
+            if asset.is_symlink() or asset.is_junction():
+                raise ReviewError([f"KaTeX asset must not be a link: {relative}"])
+        if not asset.is_file():
+            raise ReviewError([f"Missing KaTeX file: {relative}. Use the complete package with LICENSE."])
+        return asset.read_bytes()
+
+    def embed_font(match):
+        # Keep one WOFF2 source per face. Relative file URLs do not survive
+        # copying a single lesson, and browsers can block local font requests.
+        names = WOFF2_URL.findall(match[1])
+        if len(names) != 1:
+            raise ReviewError(["Expected one local KaTeX WOFF2 file per font face"])
+        font = read(dist / "fonts" / names[0])
+        if len(font) < 48 or not font.startswith(b"wOF2") or int.from_bytes(font[8:12], "big") != len(font):
+            raise ReviewError([f"Invalid KaTeX WOFF2 file: {names[0]}"])
+        data = base64.b64encode(font).decode("ascii")
+        return f'src:url("data:font/woff2;base64,{data}") format("woff2")'
+
+    def script(relative, marker):
+        source = read(dist / relative)
+        if marker not in source or b"\x00" in source:
+            raise ReviewError([f"Invalid KaTeX script: {relative}"])
+        encoded = base64.b64encode(source).decode("ascii")
+        return f'<script defer src="data:text/javascript;charset=utf-8;base64,{encoded}"></script>'
+
+    def text(relative):
+        try:
+            return read(relative).decode("utf-8")
+        except UnicodeDecodeError as error:
+            raise ReviewError([f"Expected UTF-8 in KaTeX file: {relative}"]) from error
+
+    notice = text(Path("LICENSE")).strip()
+    if "KaTeX" not in notice and "Khan Academy" not in notice:
+        raise ReviewError(["Unrecognized KaTeX LICENSE. Use the original package notice."])
+    css = text(dist / "katex.min.css")
+    css, faces = FONT_SOURCE.subn(embed_font, css)
+    if (
+        not faces or faces != css.count("@font-face") or ".katex" not in css
+        or re.search(r'@import|</style|url\s*\((?!"data:font/woff2;base64,)', css, re.IGNORECASE)
+    ):
+        raise ReviewError(["Unsupported KaTeX stylesheet. Use the unmodified katex.min.css and local fonts."])
+
+    return "\n".join((
+        (
+            '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; '
+            'script-src \'unsafe-inline\' data:; style-src \'unsafe-inline\'; font-src data:; base-uri \'none\'">'
+        ),
+        f'<template id="katex-license">{html.escape(notice)}</template>',
+        f"<style>{css}</style>",
+        script("katex.min.js", b"renderToString"),
+        script("contrib/auto-render.min.js", b"renderMathInElement"),
+    ))
+
+
+def page(title, body, script, *, no_cdn=False, katex_assets=KATEX_ASSETS):
     kind = "index" if script == INDEX_SCRIPT else "lesson"
     content = f"""<html lang="zh-CN" data-review-html="{kind}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{html.escape(title)}</title>
-{"" if no_cdn else KATEX_ASSETS}
+{"" if no_cdn else katex_assets}
 <style>{PAGE_STYLES}</style>
 </head>
 <body>
@@ -1151,7 +1224,7 @@ def render_quiz(item, index):
 """
 
 
-def render_lesson_html(data: dict, *, no_cdn=False) -> str:
+def render_lesson_html(data: dict, *, no_cdn=False, katex_assets=KATEX_ASSETS) -> str:
     meta = data["meta"]
     total_mastery = len(data["knowledge_points"]) + len(data["worked_examples"])
     contents = {
@@ -1192,7 +1265,7 @@ def render_lesson_html(data: dict, *, no_cdn=False) -> str:
 </div>
 {HIGHLIGHT_CONTROLS}
 """
-    return page(meta["lecture_title"], body, LESSON_SCRIPT, no_cdn=no_cdn)
+    return page(meta["lecture_title"], body, LESSON_SCRIPT, no_cdn=no_cdn, katex_assets=katex_assets)
 
 
 class DocumentStructure(HTMLParser):
@@ -1343,7 +1416,9 @@ def check_lesson_pair(source, output):
             raise ReviewError([f"{output}: this directory belongs to another review_data.json"])
 
 
-def build_index(reviews_dir, course_name, output, *, strict=False, skipped=None, no_cdn=False):
+def build_index(
+    reviews_dir, course_name, output, *, strict=False, skipped=None, no_cdn=False, katex_assets=KATEX_ASSETS,
+):
     if not reviews_dir.is_dir():
         raise ReviewError([f"{reviews_dir}: reviews directory does not exist"])
     check_output(output, "index")
@@ -1401,7 +1476,8 @@ def build_index(reviews_dir, course_name, output, *, strict=False, skipped=None,
   {"".join(cards)}
 </main>
 """
-    return page(f"{course_name} · 课程复习", body, INDEX_SCRIPT, no_cdn=no_cdn), len(lectures)
+    document = page(f"{course_name} · 课程复习", body, INDEX_SCRIPT, no_cdn=no_cdn, katex_assets=katex_assets)
+    return document, len(lectures)
 
 
 def write_document(output, document):
@@ -1431,10 +1507,11 @@ def write_document(output, document):
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 
 
-def build_demo(destination):
+def build_demo(destination, *, katex_assets=None):
     """Prepare both synthetic lessons and their index before creating a fresh directory."""
     if destination.exists() or destination.is_symlink():
         raise ReviewError([f"{destination}: choose a new directory to keep existing work intact"])
+    math = {"no_cdn": katex_assets is None, "katex_assets": katex_assets}
     sources = [EXAMPLES / name for name in ("01-weighted-mean.json", "02-median.json")]
     lessons = [(source, load_review(source)) for source in sources]
     course = lessons[0][1]["meta"]["course_name"]
@@ -1442,10 +1519,10 @@ def build_demo(destination):
         root = Path(temporary)
         for source, data in lessons:
             lesson = root / source.stem
-            write_document(lesson / "review.html", render_lesson_html(data, no_cdn=True))
+            write_document(lesson / "review.html", render_lesson_html(data, **math))
             shutil.copyfile(source, lesson / "review_data.json")
         index = root / "index.html"
-        document, count = build_index(root, course, index, strict=True, no_cdn=True)
+        document, count = build_index(root, course, index, strict=True, **math)
         write_document(index, document)
         shutil.copytree(root, destination)
     return {"lectures": count, "quiz": sum(len(data["quiz"]) for _, data in lessons)}
@@ -1481,25 +1558,34 @@ def main(argv=None):
     index.add_argument(
         "--strict", action="store_true", help="fail if any review_data.json has no lecture HTML",
     )
-    for command in (build, index):
-        command.add_argument(
-            "--no-cdn", action="store_true", help="omit remote KaTeX assets and display formula source",
-        )
 
     demo = commands.add_parser("demo", help="create an offline sample course with two editable lessons")
     demo.add_argument("--output-dir", type=Path, required=True, help="new directory for the sample course")
 
+    for command in (build, index, demo):
+        math = command.add_mutually_exclusive_group()
+        if command is not demo:
+            math.add_argument(
+                "--no-cdn", action="store_true", help="omit remote KaTeX assets and display formula source",
+            )
+        math.add_argument(
+            "--katex-dir", type=Path, metavar="DIR",
+            help="embed scripts, styles and fonts from a trusted local KaTeX package for offline typesetting",
+        )
+
     args = parser.parse_args(argv)
     try:
         result = {"status": "success"}
+        directory = getattr(args, "katex_dir", None)
+        assets = local_katex_assets(directory) if directory else None
         if args.command == "demo":
-            result["stats"] = build_demo(args.output_dir)
+            result["stats"] = build_demo(args.output_dir, katex_assets=assets)
             result["output"] = str(args.output_dir / "index.html")
         elif args.command == "build-index":
             skipped = []
             document, lecture_count = build_index(
                 args.reviews_dir, args.course_name, args.output, strict=args.strict, skipped=skipped,
-                no_cdn=args.no_cdn,
+                no_cdn=args.no_cdn, katex_assets=assets or KATEX_ASSETS,
             )
             write_document(args.output, document)
             result["stats"] = {"lectures": lecture_count}
@@ -1509,7 +1595,7 @@ def main(argv=None):
             result["stats"] = item_counts(data)
             if args.command == "build":
                 check_lesson_pair(args.input, args.output)
-                document = render_lesson_html(data, no_cdn=args.no_cdn)
+                document = render_lesson_html(data, no_cdn=args.no_cdn, katex_assets=assets or KATEX_ASSETS)
                 write_document(args.output, document)
             else:
                 result["input"] = str(args.input)
