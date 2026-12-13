@@ -3,15 +3,14 @@
 
 import argparse
 import html
-from html.parser import HTMLParser
 import json
 import os
-from pathlib import Path
 import re
 import sys
 import tempfile
+from html.parser import HTMLParser
+from pathlib import Path
 from urllib.parse import quote
-
 
 CARD_LABELS = {
     "teacher_callouts": "课堂强调",
@@ -77,6 +76,9 @@ QUIZ_SCHEMAS = {
 }
 OPTIONAL_FIELDS = {"flow_steps", "comparison"}
 DOLLARS = re.compile(r"\\.|(\$\$?)", re.DOTALL)
+MATH_PAIRS = {"$$": "$$", "$": "$", r"\[": r"\]", r"\(": r"\)"}
+MATH_MARKERS = re.compile(r"`[^`\n]+`|\\.|\$\$?", re.DOTALL)
+MATH_CONTROL = re.compile(r"\t|\n(?:abla|eqq?|otin|exists|leq|geq|subseteq|supseteq)(?![A-Za-z])")
 LATEX_CONTROL = re.compile(
     r"\x08|\x0c|\t(?:imes|heta|au|ext|an|frac|ilde|o\b)|\r(?:ight|ho|angle|ceil|floor|ef|ule|m\b)"
 )
@@ -106,31 +108,24 @@ def validate_shape(value, schema, path, errors):
 
 
 def math_spans(value):
-    """Pair displays first, then pair the inline delimiters outside them."""
-    tokens = [match for match in DOLLARS.finditer(value) if match[1]]
-    displays = [match for match in tokens if match[1] == "$$"]
-    if len(displays) % 2:
-        return [], "unbalanced $$ display math delimiters"
+    """Recognize the same four delimiter pairs as the page, skipping escapes and code."""
     spans = []
-    inline_start = None
-    in_display = False
-    for match in tokens:
-        if match[1] == "$$":
-            if in_display:
-                spans.append((display_start, match.end()))
-            elif inline_start is not None:
-                return [], "unbalanced $ inline math delimiters before a $$ display block"
-            else:
-                display_start = match.start()
-            in_display = not in_display
-        elif not in_display:
-            if inline_start is None:
-                inline_start = match.start()
-            else:
-                spans.append((inline_start, match.end()))
-                inline_start = None
-    if inline_start is not None:
-        return [], "unbalanced $ inline math delimiters"
+    opening = None
+    for match in MATH_MARKERS.finditer(value):
+        token = match[0]
+        if token not in MATH_PAIRS and token not in MATH_PAIRS.values():
+            continue
+        if opening is None:
+            if token not in MATH_PAIRS:
+                return [], f"unbalanced math delimiters, unexpected {token}"
+            opening = match
+        elif token == MATH_PAIRS[opening[0]]:
+            spans.append((opening.start(), match.end()))
+            opening = None
+        else:
+            return [], f"unbalanced math delimiters, expected {MATH_PAIRS[opening[0]]} before {token}"
+    if opening is not None:
+        return [], f"unbalanced math delimiters, missing {MATH_PAIRS[opening[0]]}"
     return spans, None
 
 
@@ -139,10 +134,10 @@ def validate_math(value, path, errors):
         spans, problem = math_spans(value)
         if problem:
             errors.append(f"{path}: {problem}")
-        if LATEX_CONTROL.search(value) or any("\t" in value[start:end] for start, end in spans):
+        if LATEX_CONTROL.search(value) or any(MATH_CONTROL.search(value[start:end]) for start, end in spans):
             errors.append(
                 rf"{path}: control character suggests a LaTeX command was decoded as a JSON escape. "
-                r"Escape LaTeX backslashes in JSON, for example \\frac, \\beta, and \\theta."
+                r"Escape LaTeX backslashes in JSON, for example \\frac, \\beta, \\theta, and \\nabla."
             )
     elif isinstance(value, dict):
         for key, item in value.items():
@@ -1124,10 +1119,10 @@ def render_quiz(item, index):
     for field, label in (("hint", "提示"), ("answer", "标准解析")):
         target = f"{question_id}-{field}"
         reveal.append((
-            f'<button type="button" data-reveal="{label}" aria-controls="{target}" '
-            f'aria-expanded="false">查看{label}</button>',
-            f'<div id="{target}" class="quiz-reveal box" hidden><strong>{label}</strong>　'
-            f'{format_rich_text(item[field])}</div>',
+            (f'<button type="button" data-reveal="{label}" aria-controls="{target}" '
+             f'aria-expanded="false">查看{label}</button>'),
+            (f'<div id="{target}" class="quiz-reveal box" hidden><strong>{label}</strong>　'
+             f'{format_rich_text(item[field])}</div>'),
         ))
     return f"""
 <article class="review-card" aria-labelledby="{question_id}">
@@ -1197,7 +1192,7 @@ class DocumentStructure(HTMLParser):
 
 
 HTML_TOKEN = re.compile(
-    r"<!--.*?-->|<(script|style)\b[^>]*>.*?</\1\s*>|<[!/?a-z](?:[^<>\"']|\"[^\"]*\"|'[^']*')*>",
+    r"<!--.*?-->|<(script|style|title|code|pre)\b[^>]*>.*?</\1\s*>|<[!/?a-z](?:[^<>\"']|\"[^\"]*\"|'[^']*')*>",
     re.IGNORECASE | re.DOTALL,
 )
 TEXT_OR_TAG = re.compile(r"[<\\$]")
@@ -1213,13 +1208,16 @@ def raw_angle_in_math(document):
             tag = HTML_TOKEN.match(document, start)
             if tag:
                 cursor = tag.end()
-        elif marker[0] == "\\":
-            cursor += 1
         else:
-            opening = DOLLARS.match(document, start)
+            opening = MATH_MARKERS.match(document, start)
+            if not opening:
+                continue
             cursor = opening.end()
-            for closing in DOLLARS.finditer(document, cursor):
-                if closing[1] == opening[1]:
+            end_marker = MATH_PAIRS.get(opening[0])
+            if not end_marker:
+                continue
+            for closing in MATH_MARKERS.finditer(document, cursor):
+                if closing[0] == end_marker:
                     if "<" in document[cursor:closing.start()]:
                         return True
                     cursor = closing.end()
